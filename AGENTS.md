@@ -107,9 +107,10 @@ the gateway only and the bridge's built-in dnsmasq is configured via
 (`PROXY_PORT + 1`, currently 34976). dnsmasq is NOT disabled -- it stays running
 and handles port 53 via DHCP. `CelilyDnsHandler` (`network/dns_handler.rs`) then
 allows only the hosts of HTTP rules (exact name, no path prefixes); everything
-else gets NXDOMAIN without reaching the upstream resolver, which is the first
-`nameserver` of the host's `/etc/resolv.conf`. This design avoids privileged
-ports and capabilities entirely. The `raw.dnsmasq` config is:
+else gets NXDOMAIN without reaching the upstream resolver:
+`network.dns_upstream` (`address:port`), or by default the first `nameserver` of
+the host's `/etc/resolv.conf`, on port 53. This design avoids privileged ports
+and capabilities entirely. The `raw.dnsmasq` config is:
 `no-resolv\nno-poll\ncache-size=0\nserver=<gateway_ip>#<dns_port>\n`.
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
@@ -298,11 +299,11 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
 - `[limits]` -- cpu, memory, disk, processes, disk_priority, memory_enforce,
   network_ingress, network_egress (container-only limits warn on VMs but are
   passed through)
-- `[network]` -- network isolation config (allow); `allow` rules use a `type`
-  discriminator (`"https"`, `"http"` or `"tcp"`). HTTP(S) rules match their own
-  scheme and `ports` only (default: 443 or 80), and are enforced by the
-  in-process proxy; TCP rules by the bridge egress ACL. See `celily-config.5`
-  for full schema.
+- `[network]` -- network isolation config (allow, dns_upstream); `allow` rules
+  use a `type` discriminator (`"https"`, `"http"` or `"tcp"`). HTTP(S) rules
+  match their own scheme and `ports` only (default: 443 or 80), and are enforced
+  by the in-process proxy; TCP rules by the bridge egress ACL. See
+  `celily-config.5` for full schema.
 - `[worktree]` -- worktree mode configuration (user_name, user_email)
 - `pre_run` -- inline script run before the main command; one per fragment, all
   of them run (in fragment order), first failure aborts. stdin `/dev/null`,

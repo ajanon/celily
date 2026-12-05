@@ -112,6 +112,7 @@ async fn run() -> anyhow::Result<i32> {
 
     let network = NetworkParams::builder()
         .allow(ctx.network_allow.clone())
+        .maybe_dns_upstream(ctx.dns_upstream)
         .build();
 
     let bridge = bridge_name(&ctx.image, &ctx.instance_uuid);

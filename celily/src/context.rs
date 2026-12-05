@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::env;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -50,6 +51,8 @@ pub struct RunContext {
     pub instance_uuid: uuid::Uuid,
     /// Network allow rules from config.
     pub network_allow: Vec<NetworkRule>,
+    /// Where allowed DNS queries are resolved, from config.
+    pub dns_upstream: Option<SocketAddr>,
     /// Enable security.nesting (required for snapd, Docker, etc.).
     pub security_nesting: bool,
     /// Disable UEFI secure boot for VMs. Ignored on containers.
@@ -349,6 +352,7 @@ pub fn resolve_context(
         description,
         instance_uuid,
         network_allow,
+        dns_upstream: cfg.network.dns_upstream,
         security_nesting,
         secure_boot,
         extra_devices,

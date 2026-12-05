@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use bon::Builder;
 
 use super::rule::NetworkRule;
@@ -19,6 +21,9 @@ pub struct NetworkParams {
     /// by a rule is blocked.
     #[builder(default)]
     pub allow: Vec<NetworkRule>,
+    /// Where allowed DNS queries are resolved. `None`: the first
+    /// nameserver of the host's `/etc/resolv.conf`, port 53.
+    pub dns_upstream: Option<SocketAddr>,
 }
 
 impl NetworkParams {
@@ -56,7 +61,10 @@ mod tests {
     use crate::network::rule::HttpScheme;
 
     fn make_params(allow: Vec<NetworkRule>) -> NetworkParams {
-        NetworkParams { allow }
+        NetworkParams {
+            allow,
+            dns_upstream: None,
+        }
     }
 
     // ---- to_create_bridge_params ----
@@ -127,6 +135,7 @@ mod tests {
                 methods: None,
                 quota: None,
             }],
+            dns_upstream: None,
         };
         let cbp = params.to_create_bridge_params(false);
         assert!(cbp.allow_tcp.is_empty());

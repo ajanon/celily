@@ -50,7 +50,7 @@ impl NetworkIsolation {
         backend: &NB,
         bridge_name: &str,
         params: &CreateBridgeParams,
-        allow: &[NetworkRule],
+        network: &NetworkParams,
         provider: Option<&dyn SecretProvider<Error = SecretError>>,
     ) -> Result<(Self, String), NetworkError> {
         let (bridge_guard, subnet) = backend
@@ -60,7 +60,7 @@ impl NetworkIsolation {
 
         // Resolve auth secrets (each unique name once).
         let mut auth_secrets: HashMap<String, String> = HashMap::new();
-        for rule in allow {
+        for rule in &network.allow {
             if let NetworkRule::Http {
                 auth: Some(auth), ..
             } = rule
@@ -74,8 +74,14 @@ impl NetworkIsolation {
             }
         }
 
-        let (proxy, ca_cert) =
-            ProxelarGuard::start(bridge_name, subnet, allow.to_vec(), auth_secrets).await?;
+        let (proxy, ca_cert) = ProxelarGuard::start(
+            bridge_name,
+            subnet,
+            network.allow.clone(),
+            auth_secrets,
+            network.dns_upstream,
+        )
+        .await?;
 
         Ok((
             Self {

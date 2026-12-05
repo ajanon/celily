@@ -505,8 +505,7 @@ running inside the *celily* process, that enforce the allowlist.
 	process on the host, bound to the bridge gateway IP. The container
 	uses the first as an explicit HTTP forward proxy and the second,
 	through the bridge's dnsmasq, as its DNS resolver. Allowed DNS
-	queries are resolved by the first nameserver of the host's
-	_/etc/resolv.conf_.
+	queries are resolved by _dns\_upstream_.
 - *HTTP_PROXY*, *HTTPS_PROXY*, *NO_PROXY* (and their lowercase forms,
 	which curl reads), *NODE_USE_ENV_PROXY* and *NODE_USE_SYSTEM_CA*
 	environment variables are forcibly injected into the container at
@@ -529,13 +528,19 @@ rule for other protocols.
 
 DNS is always filtered: only the hosts of HTTP(S) rules resolve (path
 prefixes and methods do not apply); every other name gets NXDOMAIN
-without reaching the host resolver.
+without reaching the upstream resolver.
 
 *Note:* DNS filtering uses exact hostname matching.
 Subdomains do not inherit rules from their parent domain.
 For example, allowing *example.com* does not match
 *api.example.com* -- each subdomain must have its own
 allow rule.
+
+*dns\_upstream* = _string_ (optional)
+	The resolver allowed DNS queries are sent to, as _address:port_
+	(e.g. _"192.0.2.53:53"_, _"[2001:db8::53]:53"_): the port is
+	required. When absent, the first nameserver of the host's
+	_/etc/resolv.conf_ holding a plain IP address, on port 53.
 
 ## [[network.allow]]
 
