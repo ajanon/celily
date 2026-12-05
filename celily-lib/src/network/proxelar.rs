@@ -102,7 +102,8 @@ pub struct ProxelarGuard {
 
 impl ProxelarGuard {
     /// Start the HTTP and DNS proxies on the gateway of `subnet`, enforcing
-    /// `rules` for the clients of `subnet`.
+    /// `rules` for the clients of `subnet`. Allowed DNS queries go to
+    /// `dns_upstream`, or to the host's first nameserver without one.
     ///
     /// Returns once the HTTP proxy accepts connections, with the
     /// PEM-encoded CA certificate the instance must trust.
@@ -111,6 +112,7 @@ impl ProxelarGuard {
         subnet: BridgeSubnet,
         rules: Vec<NetworkRule>,
         auth_secrets: HashMap<String, String>,
+        dns_upstream: Option<SocketAddr>,
     ) -> Result<(Self, String), ProxelarError> {
         // proxelar builds its TLS servers with the process-wide rustls
         // provider. rustls picks none by itself when both ring and
@@ -119,7 +121,10 @@ impl ProxelarGuard {
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         let gateway_ip = IpAddr::V4(subnet.gateway);
-        let dns_upstream = SocketAddr::new(host_nameserver()?, 53);
+        let dns_upstream = match dns_upstream {
+            Some(addr) => addr,
+            None => SocketAddr::new(host_nameserver()?, 53),
+        };
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(ProxelarError::MissingEnv {
             var: "XDG_RUNTIME_DIR",
         })?;

@@ -176,7 +176,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
             self.network_backend.as_ref(),
             &self.config.bridge_name,
             &cbp,
-            &self.config.network.allow,
+            &self.config.network,
             self.secret_provider.as_deref(),
         )
         .await?;

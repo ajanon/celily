@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use celily_lib::{AuthConfig, HttpScheme, NetworkRule, QuotaConfig};
@@ -19,6 +20,9 @@ pub struct NetworkConfig {
     /// blocked with HTTP 403.
     #[merge(strategy = ::merge::vec::append)]
     pub allow: Vec<ConfigNetworkRule>,
+    /// Where allowed DNS queries are resolved, port included. Default: the
+    /// first nameserver of the host's `/etc/resolv.conf`, port 53.
+    pub dns_upstream: Option<SocketAddr>,
 }
 
 /// Config-file representation of a single network isolation rule.
