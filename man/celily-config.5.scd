@@ -539,7 +539,8 @@ allow rule.
 *dns\_upstream* = _string_ (optional)
 	The resolver allowed DNS queries are sent to, as _address:port_
 	(e.g. _"192.0.2.53:53"_, _"[2001:db8::53]:53"_): the port is
-	required. When absent, the first nameserver of the host's
+	required. A query goes to it over UDP or TCP, as it came from the
+	container. When absent, the first nameserver of the host's
 	_/etc/resolv.conf_ holding a plain IP address, on port 53.
 
 ## [[network.allow]]

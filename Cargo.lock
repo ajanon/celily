@@ -1606,9 +1606,9 @@ dependencies = [
 
 [[package]]
 name = "proxelar-proto"
-version = "0.7.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42a2ff5cd2c519511f8b7ebd26fcf3cd1ac8a1fe76e0009fb3cfc4a41a3985b2"
+checksum = "1cae0c6d7c7199fcf79e8185c14f7ed9c65fe54331b14a70bb661342f4bfdd0a"
 dependencies = [
  "bytes",
  "futures-core",
@@ -1622,9 +1622,9 @@ dependencies = [
 
 [[package]]
 name = "proxyapi"
-version = "0.7.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e2e4e141aa1455a277a608f8ec24dac35ec27271cbf553ddde55a426795054d"
+checksum = "050fa8fbd117742db27a258ae0bc1bba8848edd525587bc2a4c47e34e82bbf6a"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1648,6 +1648,8 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "socket2",
+ "tempfile",
  "thiserror",
  "time",
  "tokio",
@@ -1663,9 +1665,9 @@ dependencies = [
 
 [[package]]
 name = "proxyapi_models"
-version = "0.7.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f02cbd05d3d8495b3f360553ba8ce856facb260bf7b0ab10522bb3f16e1eefd"
+checksum = "abe04edcab20eec4a20181c7f268013439243f7f8676ada90c31b29f242d9ef2"
 dependencies = [
  "base64 0.23.1",
  "bytes",

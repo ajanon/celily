@@ -10,8 +10,8 @@ use crate::backend::{CreateBridgeParams, TcpAllow};
 /// port contention.
 pub(crate) const PROXY_PORT: u16 = 34975;
 
-/// The fixed UDP port the DNS proxy listens on. One above the HTTP
-/// proxy port -- high enough to avoid privileged-port restrictions.
+/// The fixed port the DNS proxy listens on, UDP and TCP. One above the
+/// HTTP proxy port -- high enough to avoid privileged-port restrictions.
 pub(crate) const DNS_PORT: u16 = PROXY_PORT + 1;
 
 /// Network isolation parameters for an environment.

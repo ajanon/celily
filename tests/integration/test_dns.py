@@ -50,3 +50,16 @@ def test_only_rule_hosts_resolve(celily, dns_server):
     # The property itself: getent cannot tell NXDOMAIN from a failure,
     # the upstream can tell what was sent to it.
     assert dns_server.names == {ALLOWED}
+
+
+def test_truncated_answer_is_retried_over_tcp(celily, dns_server):
+    """A UDP answer too big for its datagram comes back truncated: the
+    client asks again over TCP, and that query has to make it through."""
+    rule = {"type": "https", "host": ALLOWED}
+    celily.fragment = {"network": {"dns_upstream": dns_server.address, "allow": [rule]}}
+    dns_server.truncated.add(ALLOWED)
+
+    resolved = resolve(celily, ALLOWED)
+
+    assert resolved[ALLOWED] == (0, ADDRESS)
+    assert (ALLOWED, "tcp") in dns_server.queries
