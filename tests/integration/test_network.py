@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from servers import BODY
+from servers.http import BODY
 
 STUBS = Path(__file__).parent / "stubs"
 

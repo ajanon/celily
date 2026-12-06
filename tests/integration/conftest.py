@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import image_build
-import servers
+import servers.http
 from backend.lxc import DAEMONS, Lxc
 from runner import Celily
 
@@ -119,6 +119,6 @@ def celily(celily_binary, backend, cell, tmp_path, runtime_dir):
 
 @pytest.fixture
 def http_server():
-    """An HTTP server on the host's loopback (servers.HttpServer)."""
-    with servers.serve_http() as server:
+    """An HTTP server on the host's loopback (servers.http.HttpServer)."""
+    with servers.http.serve_http() as server:
         yield server

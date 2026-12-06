@@ -99,9 +99,9 @@ config, and runs celily from there the way a user does:
   (`stubs/`: `test_network.py` installs `rbw.sh` there as `rbw`).
 
 The `http_server` fixture is an HTTP server on the host's loopback
-(`servers.py`): the instance reaches it only through celily's proxy. It records
-every connection and every request, so a test sees both what the proxy let
-through and what it did not. Rules name it by `host` and `port`; `url(path)`
+(`servers/http.py`): the instance reaches it only through celily's proxy. It
+records every connection and every request, so a test sees both what the proxy
+let through and what it did not. Rules name it by `host` and `port`; `url(path)`
 gives the URL to fetch.
 
 Tests run once per cell (guest distribution x instance kind): `arch-container`
