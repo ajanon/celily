@@ -104,10 +104,12 @@ records every connection and every request, so a test sees both what the proxy
 let through and what it did not. Rules name it by `host` and `port`; `url(path)`
 gives the URL to fetch.
 
-The `dns_server` fixture is a DNS server on the host's loopback
-(`servers/dns.py`, on dnspython): give its `address` as `network.dns_upstream`,
-and celily's DNS proxy sends it the names it lets through. It answers every A
-query with `ADDRESS` (192.0.2.1) and records the name of every query (`names`).
+The `dns_server` fixture is a DNS server on the host's loopback, UDP and TCP on
+one port (`servers/dns.py`, on dnspython): give its `address` as
+`network.dns_upstream`, and celily's DNS proxy sends it the names it lets
+through. It answers every A query with `ADDRESS` (192.0.2.1) and records every
+query (`queries`, `names`). Names in `truncated` get a truncated answer over
+UDP, for the client to ask again over TCP.
 
 Tests run once per cell (guest distribution x instance kind): `arch-container`
 for now. `skip` always carries a reason; known bugs are `xfail(strict=True)`,

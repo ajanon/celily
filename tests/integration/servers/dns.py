@@ -1,10 +1,13 @@
 """A DNS server on the host, recording what reaches it."""
 
 import contextlib
+import errno
 import socketserver
 import threading
 
+import dns.flags
 import dns.message
+import dns.query
 import dns.rdatatype
 import dns.rrset
 
@@ -16,36 +19,76 @@ ADDRESS = "192.0.2.1"
 class _UdpHandler(socketserver.BaseRequestHandler):
     def handle(self):
         wire, sock = self.request
-        response = self.server.dns.answer(dns.message.from_wire(wire))
+        response = self.server.dns.answer(dns.message.from_wire(wire), "udp")
         sock.sendto(response.to_wire(), self.client_address)
+
+
+class _TcpHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        # Until the client closes: celily keeps its connections open.
+        while True:
+            try:
+                query, _ = dns.query.receive_tcp(self.request)
+            except (EOFError, ConnectionError):
+                return
+            dns.query.send_tcp(self.request, self.server.dns.answer(query, "tcp"))
 
 
 class _UdpServer(socketserver.ThreadingUDPServer):
     daemon_threads = True
 
 
+class _TcpServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+
 class DnsServer:
     """Answers every A query with ADDRESS, any other type with no record,
-    and records the name of every query."""
+    and records every query as (name, "udp" or "tcp"). UDP and TCP on the
+    same port: celily forwards a query over the transport it came on.
+
+    Over UDP, the names in `truncated` get no record and the TC bit, as an
+    answer too big for its datagram: the client asks again over TCP."""
 
     def __init__(self):
-        self.names = set()
-        self._server = _UdpServer(("127.0.0.1", 0), _UdpHandler)
-        self._server.dns = self
+        self.queries = []
+        self.truncated = set()
+        # UDP on any free port, then TCP on the same one.
+        while True:
+            udp = _UdpServer(("127.0.0.1", 0), _UdpHandler)
+            try:
+                tcp = _TcpServer(udp.server_address, _TcpHandler)
+            except OSError as e:
+                udp.server_close()
+                if e.errno != errno.EADDRINUSE:
+                    raise
+                continue
+            break
+        self._servers = [udp, tcp]
+        for server in self._servers:
+            server.dns = self
 
     @property
     def address(self):
         """As celily's `dns_upstream` takes it."""
-        host, port = self._server.server_address
+        host, port = self._servers[0].server_address
         return f"{host}:{port}"
 
-    def answer(self, query):
+    @property
+    def names(self):
+        """Every name queried, whatever the type and transport."""
+        return {name for name, _ in self.queries}
+
+    def answer(self, query, transport):
         question = query.question[0]
-        self.names.add(question.name.to_text(omit_final_dot=True))
+        name = question.name.to_text(omit_final_dot=True)
+        self.queries.append((name, transport))
         # Echoes EDNS as a real server does: a client that sees it dropped
         # retries without it.
         response = dns.message.make_response(query)
-        if question.rdtype == dns.rdatatype.A:
+        if transport == "udp" and name in self.truncated:
+            response.flags |= dns.flags.TC
+        elif question.rdtype == dns.rdatatype.A:
             response.answer.append(
                 dns.rrset.from_text(question.name, 0, "IN", "A", ADDRESS)
             )
@@ -55,11 +98,13 @@ class DnsServer:
 @contextlib.contextmanager
 def serve_dns():
     server = DnsServer()
-    thread = threading.Thread(target=server._server.serve_forever)
-    thread.start()
+    threads = [threading.Thread(target=s.serve_forever) for s in server._servers]
+    for thread in threads:
+        thread.start()
     try:
         yield server
     finally:
-        server._server.shutdown()
-        thread.join()
-        server._server.server_close()
+        for s, thread in zip(server._servers, threads, strict=True):
+            s.shutdown()
+            thread.join()
+            s.server_close()

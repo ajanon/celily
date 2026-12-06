@@ -104,13 +104,14 @@ down.
 **DNS filtering**: always on, no config toggle. The bridge ACL restricts DNS to
 the gateway only and the bridge's built-in dnsmasq is configured via
 `raw.dnsmasq` to forward all queries to the DNS proxy on a high port
-(`PROXY_PORT + 1`, currently 34976). dnsmasq is NOT disabled -- it stays running
-and handles port 53 via DHCP. `CelilyDnsHandler` (`network/dns_handler.rs`) then
-allows only the hosts of HTTP rules (exact name, no path prefixes); everything
-else gets NXDOMAIN without reaching the upstream resolver:
-`network.dns_upstream` (`address:port`), or by default the first `nameserver` of
-the host's `/etc/resolv.conf`, on port 53. This design avoids privileged ports
-and capabilities entirely. The `raw.dnsmasq` config is:
+(`PROXY_PORT + 1`, currently 34976, UDP and TCP: dnsmasq retries a truncated
+answer over TCP). dnsmasq is NOT disabled -- it stays running and handles port
+53 via DHCP. `CelilyDnsHandler` (`network/dns_handler.rs`) then allows only the
+hosts of HTTP rules (exact name, no path prefixes); everything else gets
+NXDOMAIN without reaching the upstream resolver: `network.dns_upstream`
+(`address:port`), or by default the first `nameserver` of the host's
+`/etc/resolv.conf`, on port 53. This design avoids privileged ports and
+capabilities entirely. The `raw.dnsmasq` config is:
 `no-resolv\nno-poll\ncache-size=0\nserver=<gateway_ip>#<dns_port>\n`.
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >

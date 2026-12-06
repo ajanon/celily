@@ -186,7 +186,7 @@ impl ProxelarGuard {
     /// Wait for the HTTP proxy to accept connections, failing early with
     /// the proxy's own error if either task stops.
     ///
-    /// The DNS proxy binds its socket as its first step, while the HTTP
+    /// The DNS proxy binds its sockets as its first step, while the HTTP
     /// proxy still loads the CA, so a DNS bind failure shows up here in
     /// practice. One that came after the last check would go unnoticed:
     /// queries would then fail, never leak.

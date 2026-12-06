@@ -41,6 +41,7 @@ use bytes::Bytes;
 use http::uri::Authority;
 use http::{HeaderMap, StatusCode};
 use proxyapi::{
+    ClientInfo,
     HttpContext,
     HttpHandler,
     ProxyRequest,
@@ -113,8 +114,15 @@ impl HttpHandler for CelilyHandler {
         ctx: &HttpContext,
         mut request: ProxyRequest,
     ) -> RequestOrResponse {
-        if !self.subnet.has_instance(ctx.remote_addr.ip()) {
-            warn!(client = %ctx.remote_addr, "refusing a proxy client outside the instance bridge");
+        // The proxy listens on a TCP address, so every client is an Ip.
+        // Anything else (a Unix socket, a variant added upstream) is no
+        // instance of ours: refused, like a client outside the bridge.
+        let ClientInfo::Ip(client) = &ctx.client else {
+            warn!(client = ?ctx.client, "refusing a proxy client that is not on the bridge");
+            return self.reject(StatusCode::FORBIDDEN, b"Not a client of this proxy\n");
+        };
+        if !self.subnet.has_instance(client.ip()) {
+            warn!(%client, "refusing a proxy client outside the instance bridge");
             return self.reject(StatusCode::FORBIDDEN, b"Not a client of this proxy\n");
         }
         let Some(host) = request.head.uri.host() else {
@@ -335,7 +343,7 @@ mod tests {
     use std::time::Duration;
 
     use http::Method;
-    use proxyapi::{ProxyBody, RequestHead};
+    use proxyapi::{ProxyBody, RequestHead, UnixClient};
 
     use super::*;
     use crate::network::rule::AuthConfig;
@@ -379,9 +387,7 @@ mod tests {
     }
 
     async fn handle(handler: &mut CelilyHandler, method: &str, uri: &str) -> RequestOrResponse {
-        let ctx = HttpContext {
-            remote_addr: "10.0.0.2:40000".parse().unwrap(),
-        };
+        let ctx = HttpContext::new(ClientInfo::Ip("10.0.0.2:40000".parse().unwrap()));
         handler.handle_request(&ctx, request(method, uri)).await
     }
 
@@ -659,9 +665,7 @@ mod tests {
     #[tokio::test]
     async fn raw_tunnels_are_closed_even_to_allowed_hosts() {
         let mut h = test_handler(vec![http_rule("api.example.com")], HashMap::new());
-        let ctx = HttpContext {
-            remote_addr: "10.0.0.2:40000".parse().unwrap(),
-        };
+        let ctx = HttpContext::new(ClientInfo::Ip("10.0.0.2:40000".parse().unwrap()));
         let authority = Authority::from_static("api.example.com:22");
         let decision = h.handle_tunnel(&ctx, &authority).await;
         assert_eq!(decision, TunnelDecision::Close);
@@ -670,15 +674,21 @@ mod tests {
     #[tokio::test]
     async fn clients_outside_the_bridge_get_403() {
         let mut h = test_handler(vec![http_rule("api.example.com")], HashMap::new());
-        for client in ["10.0.0.1:40000", "10.0.1.2:40000", "127.0.0.1:40000"] {
-            let ctx = HttpContext {
-                remote_addr: client.parse().unwrap(),
-            };
+        let ip = |addr: &str| ClientInfo::Ip(addr.parse().unwrap());
+        // A Unix socket client of uid 1000 is no client of the bridge.
+        let unix = ClientInfo::Unix(UnixClient::new(1000, 1000, None));
+        for client in [
+            ip("10.0.0.1:40000"),
+            ip("10.0.1.2:40000"),
+            ip("127.0.0.1:40000"),
+            unix,
+        ] {
+            let ctx = HttpContext::new(client.clone());
             let response = h
                 .handle_request(&ctx, request("GET", "https://api.example.com/"))
                 .await;
             let RequestOrResponse::Response(r) = response else {
-                panic!("{client} was served");
+                panic!("{client:?} was served");
             };
             assert_eq!(r.head.status, StatusCode::FORBIDDEN);
         }
@@ -697,9 +707,7 @@ mod tests {
             quota: None,
         };
         let mut h = test_handler(vec![rule], HashMap::new());
-        let ctx = HttpContext {
-            remote_addr: "10.0.0.2:40000".parse().unwrap(),
-        };
+        let ctx = HttpContext::new(ClientInfo::Ip("10.0.0.2:40000".parse().unwrap()));
         for name in METHOD_OVERRIDE_HEADERS.map(str::to_ascii_uppercase) {
             let mut r = request("POST", "https://api.example.com/");
             r.head.headers.set(&name, "DELETE").unwrap();
