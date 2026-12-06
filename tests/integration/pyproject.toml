@@ -3,7 +3,7 @@ name = "celily-integration-tests"
 version = "0"
 description = "Black-box tests of the celily binary against a real backend"
 requires-python = ">=3.12"
-dependencies = ["pytest", "pytest-timeout", "pytest-xdist", "tomli-w"]
+dependencies = ["dnspython", "pytest", "pytest-timeout", "pytest-xdist", "tomli-w"]
 
 [tool.uv]
 package = false
