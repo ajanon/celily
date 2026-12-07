@@ -1,0 +1,16 @@
+[package]
+name = "celily-relay"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/ajanon/celily"
+description = "Guest-side DNS relay for celily: UDP queries in, TCP-framed messages on stdio"
+authors = ["Alexis Janon"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = "warn"
+
+[dependencies]
