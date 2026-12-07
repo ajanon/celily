@@ -10,13 +10,17 @@ responsible.
 
 ## What this is
 
-A Cargo workspace with one binary and a shared library:
+A Cargo workspace with two binaries and a shared library:
 
 - **`celily`** -- launches an ephemeral LXD container (or VM) from a pre-built
   image, mounts the current directory at `/home/<user>/project`, and either
   opens a shell or runs the configured command with the given arguments.
   Daily-use tool.
-- **`celily-lib`** -- shared types and logic used by the binary.
+- **`celily-lib`** -- shared types and logic used by `celily`.
+- **`celily-relay`** -- guest-side DNS relay: takes UDP queries in the instance
+  and passes them over stdio to celily's DNS filter, framed as over TCP. Std
+  only, no unsafe code: keep it that way (a static build for any guest, nothing
+  to audit).
 
 Images are built externally (a bash script, `lxc publish`, or any automation
 tool) and pointed at via the `image` config key. There is no image builder in

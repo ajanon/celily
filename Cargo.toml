@@ -1,3 +1,3 @@
 [workspace]
-members = ["celily", "celily-lib"]
+members = ["celily", "celily-lib", "celily-relay"]
 resolver = "2"
