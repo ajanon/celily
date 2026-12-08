@@ -1,23 +1,17 @@
-//! The IDs the relay sends queries under.
-
 use std::net::SocketAddrV4;
 
 /// One slot per possible ID.
 const SLOTS: usize = 1 << 16;
 
-/// Maps the IDs the relay sends queries under back to the client that asked,
-/// and the ID it used.
+/// Maps each relay ID to the client that sent the query, and the client's ID.
 ///
-/// IDs are handed out in order, and an answer frees its slot. A query that
-/// never gets one (the host drops the queries it cannot parse or resolve)
-/// keeps its slot until the counter wraps around to it. Ceiling: an answer
-/// arriving after 65536 newer queries goes to the client of the newest one
-/// (which checks the question section), and that client's own answer is
-/// dropped. Upgrade path if that ever matters: an `Instant` per slot, and drop
-/// a new query when its slot is still recent.
+/// IDs are handed out in order. An answer frees its slot; a query the host
+/// never answers keeps it until the counter wraps around. Ceiling: an answer
+/// later than 65536 newer queries goes to the newest one's client (which
+/// checks the question). Upgrade path: an `Instant` per slot, and drop a query
+/// whose slot is still recent.
 pub struct Table {
-    /// 640 KiB: on the heap, since Rust builds a value on the stack before
-    /// moving it anywhere.
+    /// 640 KiB: boxed, or it would be built on the stack.
     slots: Box<[Option<(SocketAddrV4, u16)>; SLOTS]>,
     next: u16,
 }
@@ -32,8 +26,7 @@ impl Table {
         }
     }
 
-    /// Records a query `client` sent with `id`, returns the ID to relay it
-    /// under.
+    /// The ID to relay a query from `client` under, `id` being its own.
     pub fn insert(&mut self, client: SocketAddrV4, id: u16) -> u16 {
         let relayed = self.next;
         self.slots[usize::from(relayed)] = Some((client, id));
