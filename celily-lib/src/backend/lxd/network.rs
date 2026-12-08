@@ -116,9 +116,10 @@ impl BridgeGuard for LxdBridgeGuard {}
 // ---------------------------------------------------------------------------
 
 /// dnsmasq configuration: DHCP only. Names resolve through the instance's
-/// DNS relay, never through the bridge. With DNS off, dnsmasq stops
-/// advertising itself as a DNS server too, over DHCP and router
-/// advertisements alike.
+/// DNS relay, never through the bridge. Incus still advertises the bridge's
+/// IPv6 address as a DNS server (it forces the DHCPv6/RA option): nothing
+/// answers there, and systemd-resolved sends every name to the relay
+/// (`Domains=~.`) anyway.
 const DNSMASQ_CONFIG: &str = "port=0\n";
 
 #[async_trait]
