@@ -68,18 +68,3 @@ def test_large_answers_arrive_whole(celily, dns_server):
     assert result.returncode == 0, "the name did not resolve"
     addresses = {line.split()[0] for line in result.stdout.splitlines()}
     assert addresses == set(MANY_ADDRESSES)
-
-
-def test_the_relay_is_the_only_dns_server(celily):
-    """No other way out for names: the bridge advertises no DNS server,
-    over DHCP or router advertisements."""
-    result = celily.run("--", "resolvectl", "dns")
-
-    assert result.returncode == 0, "celily failed"
-    # "Global: 127.0.0.1", then "Link 2 (eth0):" and nothing after.
-    servers = {
-        server
-        for line in result.stdout.splitlines()
-        for server in line.partition(":")[2].split()
-    }
-    assert servers == {"127.0.0.1"}

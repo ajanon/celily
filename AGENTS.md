@@ -107,8 +107,8 @@ instance is deleted (its end would be logged as a failure otherwise), and the
 instance deleted before the bridge is torn down.
 
 **DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
-`raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and advertises no DNS
-server (LXD's own nftables rules let port 53 reach the host from the bridge
+`raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and answers no DNS
+queries (LXD's own nftables rules let port 53 reach the host from the bridge
 whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (opened next
 to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
 anything is created) to `/run/celily/`, runs it as root through `exec_argv`
@@ -124,7 +124,9 @@ default the first `nameserver` of the host's `/etc/resolv.conf`, on port 53,
 over TCP. A relay that ends mid-session is logged, never restarted, and never
 stops celily: names stop resolving. Answers go back to guest clients as they
 come, whatever their size: the relay listens on UDP only, so a truncated answer
-could not be retried (systemd-resolved accepts them).
+could not be retried (systemd-resolved accepts them). Incus still advertises the
+bridge's IPv6 address as a DNS server (forced in its dnsmasq arguments): nothing
+answers there, and `Domains=~.` sends every name to the relay anyway.
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
 hardcoded default. CLI over config is resolved in `resolve_context`
