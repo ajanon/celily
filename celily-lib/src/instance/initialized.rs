@@ -20,6 +20,7 @@ const DNS_RELAY_ADDRESS: &str = "127.0.0.1:53";
 
 /// systemd-resolved drop-in sending every name to the relay. In /run: the
 /// relay does not outlive a reboot either.
+const RESOLVED_DROP_IN_DIR: &str = "/run/systemd/resolved.conf.d";
 const RESOLVED_DROP_IN_PATH: &str = "/run/systemd/resolved.conf.d/celily.conf";
 const RESOLVED_DROP_IN: &str = "[Resolve]\nDNS=127.0.0.1\nDomains=~.\n";
 
@@ -199,6 +200,12 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
             .await
             .map_err(NetworkError::from)?;
 
+        // systemd-resolved runs as its own user: `lxc file push
+        // --create-dirs` would make the directory 0750 root on LXD.
+        self.instance_backend
+            .exec_stdout(name, &["mkdir", "-p", "-m", "0755", RESOLVED_DROP_IN_DIR])
+            .await
+            .map_err(|e| InstanceError::backend("failed to configure systemd-resolved", e))?;
         self.instance_backend
             .write_file(
                 name,
