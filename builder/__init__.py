@@ -1,5 +1,6 @@
 """celily, built for a distribution in a container of it: the binary links
-against that distribution's libraries, as it would for its users.
+against that distribution's libraries, as it would for its users. Next to
+it, celily-relay, static: it runs in the guest, whatever its distribution.
 
     python3 -m builder DISTRO [--out DIR]
 
@@ -49,7 +50,7 @@ class Distro(ABC):
 def build(distro: Distro, *, repo: Path, out: Path, engine: str = "docker") -> Path:
     """Build celily from `repo` (mounted read-only) into `out`, with the
     toolchain and dependencies downloaded there too: one directory to
-    cache. Returns the binary."""
+    cache. Returns the binary, celily-relay next to it."""
     out.mkdir(parents=True, exist_ok=True)
     env = {"CARGO_TARGET_DIR": "/out", "CARGO_HOME": "/out/cargo", **distro.env()}
     container = _run(
@@ -71,17 +72,27 @@ def build(distro: Distro, *, repo: Path, out: Path, engine: str = "docker") -> P
         for argv in distro.setup():
             _run([engine, "exec", container, *argv])
         # As the caller: `out` stays theirs.
+        cargo = [
+            engine,
+            "exec",
+            f"--user={os.getuid()}:{os.getgid()}",
+            "--workdir=/src",
+            container,
+            distro.cargo(),
+        ]
+        _run([*cargo, "build", "--locked", "--package=celily"])
+        # crt-static: glibc's static libraries, in the C compiler's
+        # packages. Its flags reach this crate only: no dependency to
+        # rebuild, and celily keeps its dynamic glibc (NSS).
         _run(
             [
-                engine,
-                "exec",
-                f"--user={os.getuid()}:{os.getgid()}",
-                "--workdir=/src",
-                container,
-                distro.cargo(),
-                "build",
+                *cargo,
+                "rustc",
                 "--locked",
-                "--package=celily",
+                "--package=celily-relay",
+                "--",
+                "-C",
+                "target-feature=+crt-static",
             ]
         )
     finally:
