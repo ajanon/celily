@@ -87,37 +87,44 @@ mount) and warns on container-only limits applied to VMs. Drop order:
 `Instance<Running>`'s field declaration order.
 
 **Network isolation**: network isolation is mandatory -- every instance gets a
-dedicated bridge with an egress ACL and two per-instance proxies running
-in-process on the celily runtime (proxelar's `proxyapi`, see
-`celily-lib/src/network/proxelar.rs`): an HTTP forward proxy and a DNS proxy,
-both bound to the bridge gateway. HTTP rules (`type = "https"` or `"http"`, one
-scheme each) are enforced by `CelilyHandler` (`network/handler.rs`), which
-serves only clients in the bridge subnet (`BridgeSubnet::has_instance`): the
-gateway is a host address other containers and LAN peers may route to. TCP rules
-(`type = "tcp"`) are enforced at the bridge ACL (nftables) level and bypass the
-proxy entirely. The CA is generated per instance in a 0700 directory under
-`$XDG_RUNTIME_DIR`, removed when `ProxelarGuard` drops. The CA cert is pushed
-into the instance once systemd is up (`lxc file push`, then a trust store
-rebuild), and `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are injected
-into `lxc exec` *after* user-specified env vars so config cannot override them
-by mistake (the sandbox can always drop them: the bridge ACL is the boundary).
+dedicated bridge with an egress ACL, and proxelar (`proxyapi`, see
+`celily-lib/src/network/proxelar.rs`) running in-process on the celily runtime:
+an HTTP forward proxy bound to the bridge gateway, and the DNS filter (below).
+HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
+`CelilyHandler` (`network/handler.rs`), which serves only clients in the bridge
+subnet (`BridgeSubnet::has_instance`): the gateway is a host address other
+containers and LAN peers may route to. TCP rules (`type = "tcp"`) are enforced
+at the bridge ACL (nftables) level and bypass the proxy entirely. The CA is
+generated per instance in a 0700 directory under `$XDG_RUNTIME_DIR`, removed
+when `ProxelarGuard` drops. The CA cert is pushed into the instance once systemd
+is up (`lxc file push`, then a trust store rebuild), and
+`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are injected into `lxc exec`
+*after* user-specified env vars so config cannot override them by mistake (the
+sandbox can always drop them: the bridge ACL is the boundary).
 `Instance<Running>` holds `DnsRelay`, `InstanceGuard` and `NetworkIsolation`
 with field declaration order guaranteeing the relay is stopped before the
 instance is deleted (its end would be logged as a failure otherwise), and the
 instance deleted before the bridge is torn down.
 
-**DNS filtering**: always on, no config toggle. The bridge ACL restricts DNS to
-the gateway only and the bridge's built-in dnsmasq is configured via
-`raw.dnsmasq` to forward all queries to the DNS proxy on a high port
-(`PROXY_PORT + 1`, currently 34976, UDP and TCP: dnsmasq retries a truncated
-answer over TCP). dnsmasq is NOT disabled -- it stays running and handles port
-53 via DHCP. `CelilyDnsHandler` (`network/dns_handler.rs`) then allows only the
-hosts of HTTP rules (exact name, no path prefixes); everything else gets
-NXDOMAIN without reaching the upstream resolver: `network.dns_upstream`
-(`address:port`), or by default the first `nameserver` of the host's
-`/etc/resolv.conf`, on port 53. This design avoids privileged ports and
-capabilities entirely. The `raw.dnsmasq` config is:
-`no-resolv\nno-poll\ncache-size=0\nserver=<gateway_ip>#<dns_port>\n`.
+**DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
+`raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and advertises no DNS
+server (LXD's own nftables rules let port 53 reach the host from the bridge
+whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (read next
+to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
+anything is created) to `/run/celily/`, runs it as root through `exec_argv`
+listening on `127.0.0.1:53`, waits for its `listening on` line, then points
+systemd-resolved at it (drop-in in `/run/systemd/resolved.conf.d/`, restart).
+The relay frames the guest's UDP queries on its stdout as over TCP; `DnsRelay`
+(`network/relay.rs`) serves its stdout and stdin as one connection with
+`DnsFilter` (proxelar's `serve_connection_with_dns_handler`), and logs its
+stderr. `CelilyDnsHandler` (`network/dns_handler.rs`) allows only the hosts of
+HTTP rules (exact name, no path prefixes); everything else gets NXDOMAIN without
+reaching the upstream resolver: `network.dns_upstream` (`address:port`), or by
+default the first `nameserver` of the host's `/etc/resolv.conf`, on port 53,
+over TCP. A relay that ends mid-session is logged, never restarted, and never
+stops celily: names stop resolving. Answers go back to guest clients as they
+come, whatever their size: the relay listens on UDP only, so a truncated answer
+could not be retried (systemd-resolved accepts them).
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
 hardcoded default. CLI over config is resolved in `resolve_context`

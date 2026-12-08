@@ -508,13 +508,17 @@ per-instance LXD/Incus bridge with an egress ACL and per-instance proxies,
 running inside the *celily* process, that enforce the allowlist.
 
 - A dedicated bridge is created for the instance with an egress ACL
-	that blocks all TCP traffic except connections to the proxy.
-	DNS (UDP+TCP 53) is restricted to the bridge gateway.
-- An HTTP forward proxy and a DNS proxy run inside the *celily*
-	process on the host, bound to the bridge gateway IP. The container
-	uses the first as an explicit HTTP forward proxy and the second,
-	through the bridge's dnsmasq, as its DNS resolver. Allowed DNS
-	queries are resolved by _dns\_upstream_.
+	that blocks all traffic except TCP connections to the proxy and to
+	the destinations of TCP rules. LXD and Incus still let DNS (port
+	53) reach the host from the bridge; the bridge's dnsmasq serves
+	DHCP only, with its DNS turned off.
+- An HTTP forward proxy and a DNS filter run inside the *celily*
+	process on the host. The container uses the proxy, bound to the
+	bridge gateway IP, as an explicit HTTP forward proxy. The DNS
+	filter has no address: *celily-relay*, run as root in the
+	container, listens on _127.0.0.1_ port 53 and passes the queries
+	it gets to *celily* through *lxc exec*. Allowed DNS queries are
+	resolved by _dns\_upstream_.
 - *HTTP_PROXY*, *HTTPS_PROXY*, *NO_PROXY* (and their lowercase forms,
 	which curl reads), *NODE_USE_ENV_PROXY* and *NODE_USE_SYSTEM_CA*
 	environment variables are forcibly injected into the container at
@@ -548,8 +552,8 @@ allow rule.
 *dns\_upstream* = _string_ (optional)
 	The resolver allowed DNS queries are sent to, as _address:port_
 	(e.g. _"192.0.2.53:53"_, _"[2001:db8::53]:53"_): the port is
-	required. A query goes to it over UDP or TCP, as it came from the
-	container. When absent, the first nameserver of the host's
+	required. Queries go to it over TCP. When absent, the first
+	nameserver of the host's
 	_/etc/resolv.conf_ holding a plain IP address, on port 53.
 
 ## [[network.allow]]

@@ -40,6 +40,7 @@ pub(crate) enum Action {
 #[strum(serialize_all = "lowercase")]
 pub(crate) enum Protocol {
     Tcp,
+    #[allow(dead_code)]
     Udp,
     #[allow(dead_code)]
     Icmp,
@@ -158,44 +159,23 @@ pub(crate) fn rule_to_cli_args(rule: &NetworkAclRule) -> Vec<String> {
 ///
 /// Returns:
 /// - A TCP allow rule to the gateway on the proxy port (HTTP proxy).
-/// - DNS UDP and TCP allow rules to the gateway (port 53).
 /// - One TCP allow rule per entry in `allow_tcp`.
+///
+/// No DNS: the instance's DNS relay talks to celily over `lxc exec`.
 pub(crate) fn build_rules_from_params(
     params: &crate::backend::CreateBridgeParams,
     gateway_ip: &str,
 ) -> Vec<NetworkAclRule> {
-    let mut rules = vec![
-        // Allow TCP to the gateway on the proxy port (HTTP proxy).
-        NetworkAclRule {
-            direction: Direction::Egress,
-            action: Action::Allow,
-            protocol: Some(Protocol::Tcp),
-            source: None,
-            destination: Some(gateway_ip.to_string()),
-            source_port: None,
-            destination_port: Some(params.proxy_port.to_string()),
-        },
-        // DNS UDP to the gateway's dnsmasq, which forwards to the DNS proxy.
-        NetworkAclRule {
-            direction: Direction::Egress,
-            action: Action::Allow,
-            protocol: Some(Protocol::Udp),
-            source: None,
-            destination: Some(gateway_ip.to_string()),
-            source_port: None,
-            destination_port: Some("53".to_string()),
-        },
-        // DNS TCP -- same.
-        NetworkAclRule {
-            direction: Direction::Egress,
-            action: Action::Allow,
-            protocol: Some(Protocol::Tcp),
-            source: None,
-            destination: Some(gateway_ip.to_string()),
-            source_port: None,
-            destination_port: Some("53".to_string()),
-        },
-    ];
+    // Allow TCP to the gateway on the proxy port (HTTP proxy).
+    let mut rules = vec![NetworkAclRule {
+        direction: Direction::Egress,
+        action: Action::Allow,
+        protocol: Some(Protocol::Tcp),
+        source: None,
+        destination: Some(gateway_ip.to_string()),
+        source_port: None,
+        destination_port: Some(params.proxy_port.to_string()),
+    }];
 
     // User-specified TCP allow rules.
     for tcp in &params.allow_tcp {

@@ -10,10 +10,6 @@ use crate::backend::{CreateBridgeParams, TcpAllow};
 /// port contention.
 pub(crate) const PROXY_PORT: u16 = 34975;
 
-/// The fixed port the DNS proxy listens on, UDP and TCP. One above the
-/// HTTP proxy port -- high enough to avoid privileged-port restrictions.
-pub(crate) const DNS_PORT: u16 = PROXY_PORT + 1;
-
 /// Network isolation parameters for an environment.
 #[derive(Debug, Clone, Builder)]
 pub struct NetworkParams {
@@ -49,7 +45,6 @@ impl NetworkParams {
         CreateBridgeParams {
             keep,
             proxy_port: PROXY_PORT,
-            dns_port: DNS_PORT,
             allow_tcp,
         }
     }
@@ -75,7 +70,6 @@ mod tests {
         let cbp = params.to_create_bridge_params(false);
         assert!(!cbp.keep);
         assert_eq!(cbp.proxy_port, PROXY_PORT);
-        assert_eq!(cbp.dns_port, DNS_PORT);
         assert!(cbp.allow_tcp.is_empty());
     }
 

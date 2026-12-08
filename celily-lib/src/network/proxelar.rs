@@ -1,11 +1,12 @@
-//! In-process proxelar proxies: the HTTP forward proxy and the DNS proxy
-//! of one instance.
+//! In-process proxelar: the HTTP forward proxy and the DNS filter of one
+//! instance.
 //!
-//! Both run as tasks on the caller's tokio runtime, bound to the bridge
-//! gateway. The CA is generated in a private directory under
-//! `$XDG_RUNTIME_DIR` before the proxies start: its certificate goes into
-//! the instance, its key stays on the host. [`ProxelarGuard`] stops both
-//! proxies and removes the CA directory on drop.
+//! The HTTP proxy runs as a task on the caller's tokio runtime, bound to the
+//! bridge gateway. The DNS filter has no listener: it serves the connection
+//! of the instance's DNS relay ([`DnsFilter::serve`]). The CA is generated in
+//! a private directory under `$XDG_RUNTIME_DIR` before the proxy starts: its
+//! certificate goes into the instance, its key stays on the host.
+//! [`ProxelarGuard`] stops the proxy and removes the CA directory on drop.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -24,7 +25,7 @@ use tracing::info;
 
 use super::dns_handler::CelilyDnsHandler;
 use super::handler::CelilyHandler;
-use super::params::{DNS_PORT, PROXY_PORT};
+use super::params::PROXY_PORT;
 use super::rule::NetworkRule;
 use crate::CleanupDir;
 use crate::backend::BridgeSubnet;
@@ -35,7 +36,7 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Where the host resolver is read from. Allowed DNS queries go there.
 const RESOLV_CONF: &str = "/etc/resolv.conf";
 
-/// Errors that can occur when starting the proxelar proxies.
+/// Errors that can occur when starting proxelar.
 #[derive(Debug, thiserror::Error)]
 pub enum ProxelarError {
     /// An I/O error with context describing the operation that failed.
@@ -50,16 +51,13 @@ pub enum ProxelarError {
     #[error("proxelar task panicked: {0}")]
     TaskPanic(String),
 
-    /// A proxy task failed during startup.
-    #[error("the proxelar {proxy} proxy failed: {source}")]
-    Failed {
-        proxy: &'static str,
-        source: proxyapi::Error,
-    },
+    /// The proxy task failed during startup.
+    #[error("the proxelar HTTP proxy failed: {0}")]
+    Failed(proxyapi::Error),
 
-    /// A proxy task stopped during startup without an error.
-    #[error("the proxelar {0} proxy stopped during startup")]
-    Stopped(&'static str),
+    /// The proxy task stopped during startup without an error.
+    #[error("the proxelar HTTP proxy stopped during startup")]
+    Stopped,
 
     /// A required environment variable is not set.
     #[error("environment variable {var} is not set")]
@@ -89,9 +87,9 @@ impl ProxelarError {
 
 type ProxyTask = JoinHandle<Result<(), proxyapi::Error>>;
 
-/// RAII guard for the in-process proxies of one instance.
+/// RAII guard for the in-process proxelar of one instance.
 ///
-/// Dropping it aborts both proxy tasks (their listeners close; open
+/// Dropping it aborts the HTTP proxy task (its listener closes; open
 /// connections end with the instance) and then removes the CA directory.
 pub struct ProxelarGuard {
     /// Port of the HTTP proxy on the bridge gateway.
@@ -99,14 +97,14 @@ pub struct ProxelarGuard {
     /// The DNS filter, for the instance's DNS relay.
     pub(crate) dns: DnsFilter,
     http: ProxyTask,
-    dns_proxy: ProxyTask,
     _ca_dir: CleanupDir,
 }
 
 impl ProxelarGuard {
-    /// Start the HTTP and DNS proxies on the gateway of `subnet`, enforcing
-    /// `rules` for the clients of `subnet`. Allowed DNS queries go to
-    /// `dns_upstream`, or to the host's first nameserver without one.
+    /// Start the HTTP proxy on the gateway of `subnet`, enforcing `rules`
+    /// for the clients of `subnet`, and set up the DNS filter with the same
+    /// `rules`. Allowed DNS queries go to `dns_upstream`, or to the host's
+    /// first nameserver without one.
     ///
     /// Returns once the HTTP proxy accepts connections, with the
     /// PEM-encoded CA certificate the instance must trust.
@@ -142,9 +140,8 @@ impl ProxelarGuard {
         info!(
             gateway = %gateway_ip,
             http_port = PROXY_PORT,
-            dns_port = DNS_PORT,
             %dns_upstream,
-            "starting the proxelar proxies"
+            "starting proxelar"
         );
 
         let http_proxy = Proxy::new(proxy_config(
@@ -159,26 +156,10 @@ impl ProxelarGuard {
                 .await
         });
 
-        // DNS mode does not use the CA.
-        let dns_proxy = Proxy::new(proxy_config(
-            SocketAddr::new(gateway_ip, DNS_PORT),
-            ProxyMode::Dns {
-                config: DnsConfig::new(dns_upstream),
-            },
-            &ca_dir,
-        ));
-        let dns_handler = CelilyDnsHandler::new(&rules);
-        let dns = tokio::spawn(async move {
-            dns_proxy
-                .start_with_dns_handler(dns_handler, future::pending())
-                .await
-        });
-
         let mut guard = Self {
             port: PROXY_PORT,
             dns: DnsFilter::new(dns_upstream, &rules, ca_dir),
             http,
-            dns_proxy: dns,
             _ca_dir: ca_dir_guard,
         };
         guard
@@ -188,12 +169,7 @@ impl ProxelarGuard {
     }
 
     /// Wait for the HTTP proxy to accept connections, failing early with
-    /// the proxy's own error if either task stops.
-    ///
-    /// The DNS proxy binds its sockets as its first step, while the HTTP
-    /// proxy still loads the CA, so a DNS bind failure shows up here in
-    /// practice. One that came after the last check would go unnoticed:
-    /// queries would then fail, never leak.
+    /// the proxy's own error if its task stops.
     async fn wait_until_ready(&mut self, http_addr: SocketAddr) -> Result<(), ProxelarError> {
         let deadline = tokio::time::Instant::now() + STARTUP_TIMEOUT;
         loop {
@@ -215,29 +191,23 @@ impl ProxelarGuard {
         }
     }
 
-    /// Fail with the task's own error if a proxy task has stopped.
+    /// Fail with the task's own error if the proxy task has stopped.
     async fn check_tasks(&mut self) -> Result<(), ProxelarError> {
-        for (name, task) in [("HTTP", &mut self.http), ("DNS", &mut self.dns_proxy)] {
-            if task.is_finished() {
-                return match task.await {
-                    Ok(Ok(())) => Err(ProxelarError::Stopped(name)),
-                    Ok(Err(source)) => Err(ProxelarError::Failed {
-                        proxy: name,
-                        source,
-                    }),
-                    Err(e) => Err(ProxelarError::TaskPanic(e.to_string())),
-                };
-            }
+        if !self.http.is_finished() {
+            return Ok(());
         }
-        Ok(())
+        match (&mut self.http).await {
+            Ok(Ok(())) => Err(ProxelarError::Stopped),
+            Ok(Err(source)) => Err(ProxelarError::Failed(source)),
+            Err(e) => Err(ProxelarError::TaskPanic(e.to_string())),
+        }
     }
 }
 
 impl Drop for ProxelarGuard {
     fn drop(&mut self) {
-        info!("stopping the proxelar proxies");
+        info!("stopping the proxelar HTTP proxy");
         self.http.abort();
-        self.dns_proxy.abort();
     }
 }
 

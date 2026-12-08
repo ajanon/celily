@@ -177,17 +177,18 @@ and mounted read-only by default and:
 Every invocation creates a dedicated network bridge with an egress ACL and a
 per-instance MITM proxy.
 
-- A dedicated bridge is created with an nftables ACL that blocks all TCP egress
-  except connections to the proxy (proxy IP available inside the container via
-  HTTP_PROXY and HTTPS_PROXY).
+- A dedicated bridge is created with an nftables ACL that blocks all egress
+  except TCP connections to the proxy (proxy IP available inside the container
+  via HTTP_PROXY and HTTPS_PROXY) and to the destinations of TCP rules.
 - A per-instance proxy, running inside the celily process
   ([proxelar](https://github.com/emanuele-em/proxelar)), enforces an HTTP
   host/path allowlist and injects authentication headers where configured. HTTPS
   and plain HTTP are allowed by separate rule types: a secret only crosses the
   network in cleartext if a plain HTTP rule says so.
 - TCP rules allow raw connections to specific IP/port
-- DNS filtering is on by default: the proxy only resolves the hosts on the same
-  allowlist as HTTP.
+- DNS filtering is always on: only the hosts on the same allowlist as HTTP
+  resolve. A relay in the container (`celily-relay`) passes the guest's queries
+  to celily through `lxc exec`: the bridge serves no DNS.
 
 ### Secrets
 
