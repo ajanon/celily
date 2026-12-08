@@ -33,6 +33,7 @@ pub use limits::Limits;
 pub use mount::{AccessMode, Mount};
 pub use network::{
     AuthConfig,
+    DnsRelay,
     HttpScheme,
     NetworkError,
     NetworkIsolation,
@@ -41,6 +42,7 @@ pub use network::{
     ProxelarError,
     ProxelarGuard,
     QuotaConfig,
+    RelayError,
 };
 pub use secrets::{Providers, SecretError, SecretProvider};
 pub use util::{CleanupDir, CleanupPath};

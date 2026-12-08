@@ -8,7 +8,7 @@
 //! proxies and removes the CA directory on drop.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -16,6 +16,7 @@ use std::{env, fs, future, io};
 
 use proxyapi::ca::Ssl;
 use proxyapi::{DnsConfig, Proxy, ProxyConfig, ProxyMode, UpstreamTlsConfig};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -234,6 +235,48 @@ impl Drop for ProxelarGuard {
         info!("stopping the proxelar proxies");
         self.http.abort();
         self.dns.abort();
+    }
+}
+
+/// celily's DNS filter, for connections the caller brings: the queries of
+/// the instance, from its DNS relay.
+#[derive(Clone)]
+pub(crate) struct DnsFilter {
+    upstream: SocketAddr,
+    handler: CelilyDnsHandler,
+    /// Unused in DNS mode, but proxelar's configuration has one: the real
+    /// one, never a placeholder a later version could write into.
+    ca_dir: PathBuf,
+}
+
+impl DnsFilter {
+    /// Forward the names of the HTTP rules in `rules` to `upstream`, and
+    /// answer every other name with NXDOMAIN.
+    pub(crate) fn new(upstream: SocketAddr, rules: &[NetworkRule], ca_dir: PathBuf) -> Self {
+        Self {
+            upstream,
+            handler: CelilyDnsHandler::new(rules),
+            ca_dir,
+        }
+    }
+
+    /// Serve the queries of `io`, framed as over TCP (RFC 1035 4.2.2),
+    /// until the peer closes it.
+    pub(crate) async fn serve<S: AsyncRead + AsyncWrite>(
+        self,
+        io: S,
+    ) -> Result<(), proxyapi::Error> {
+        let config = proxy_config(
+            // Ignored for a connection the caller brings.
+            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+            ProxyMode::Dns {
+                config: DnsConfig::new(self.upstream),
+            },
+            &self.ca_dir,
+        );
+        Proxy::new(config)
+            .serve_connection_with_dns_handler(io, self.handler, future::pending())
+            .await
     }
 }
 

@@ -2,6 +2,7 @@ mod dns_handler;
 mod handler;
 pub mod params;
 mod proxelar;
+mod relay;
 pub mod rule;
 
 use std::collections::HashMap;
@@ -9,6 +10,7 @@ use std::net::IpAddr;
 
 pub use params::NetworkParams;
 pub use proxelar::{ProxelarError, ProxelarGuard};
+pub use relay::{DnsRelay, RelayError};
 pub use rule::{AuthConfig, HttpScheme, NetworkRule, QuotaConfig};
 
 use crate::backend::{BridgeGuard, CreateBridgeParams, NetworkBackend};
@@ -28,6 +30,10 @@ pub enum NetworkError {
     /// A secret could not be resolved.
     #[error(transparent)]
     Secret(#[from] SecretError),
+
+    /// The DNS relay in the instance failed to start.
+    #[error(transparent)]
+    Relay(#[from] RelayError),
 }
 
 /// Wrapper holding the RAII guards for network isolation.
