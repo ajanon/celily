@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use tracing::{debug, info};
 
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{InstanceBackend, NetworkBackend};
-use crate::network::{DnsRelay, NetworkError, NetworkIsolation};
+use crate::network::{DnsRelay, NetworkError, NetworkIsolation, RelayError};
 
 /// Where the DNS relay is pushed in the instance: gone with a reboot, like
 /// the relay process.
@@ -168,10 +169,21 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
     /// it once it listens.
     async fn start_dns_relay(&self) -> Result<DnsRelay, InstanceError<IB::Error>> {
         let name = &self.config.name;
+        let mut relay = Vec::new();
+        (&self.config.dns_relay)
+            .read_to_end(&mut relay)
+            .map_err(|source| {
+                NetworkError::from(RelayError::Io {
+                    context: "failed to read the DNS relay binary",
+                    source,
+                })
+            })?;
         self.instance_backend
-            .write_file(name, &self.config.dns_relay, DNS_RELAY_PATH, "0755", 0, 0)
+            .write_file(name, &relay, DNS_RELAY_PATH, "0755", 0, 0)
             .await
             .map_err(|e| InstanceError::backend("failed to push the DNS relay", e))?;
+        // Megabytes the session has no use for.
+        drop(relay);
 
         let argv = self.instance_backend.exec_argv(
             name,

@@ -109,7 +109,7 @@ instance deleted before the bridge is torn down.
 **DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
 `raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and advertises no DNS
 server (LXD's own nftables rules let port 53 reach the host from the bridge
-whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (read next
+whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (opened next
 to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
 anything is created) to `/run/celily/`, runs it as root through `exec_argv`
 listening on `127.0.0.1:53`, waits for its `listening on` line, then points
