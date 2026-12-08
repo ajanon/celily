@@ -8,7 +8,7 @@ use std::thread;
 use crate::dns::{self, MAX_LEN, Message};
 use crate::table::Table;
 
-const POISONED: &str = "the table lock is never held across a panic";
+const POISONED: &str = "a panic ends the process";
 
 /// Relays queries from `socket` to `output`, and answers from `input` back to
 /// `socket`, until either direction stops. Returns `Ok` when `input` ends.
@@ -34,7 +34,7 @@ pub fn run(
     thread::spawn(move || done.send(send_answers(&socket, &table, input)));
     stopped
         .recv()
-        .expect("each relay thread reports before it exits")
+        .expect("each thread reports, or panics and ends the process")
 }
 
 /// Writes each query received on `socket` to `output`, framed, under a relay
