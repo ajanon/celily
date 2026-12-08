@@ -197,6 +197,15 @@ when it cannot inject the MITM certificate into the image.
 This is a hard requirement; there is no way to disable
 network isolation.
 
+Names resolve through *systemd-resolved*(8): once the instance has
+booted, *celily* starts its DNS relay from _/run/celily_, points
+*systemd-resolved* at it with a drop-in in
+_/run/systemd/resolved.conf.d_, and restarts it. The image must run
+*systemd-resolved* and resolve through it (_/etc/resolv.conf_ pointing
+at its stub, or the _resolve_ NSS module), as the *images:archlinux*
+image does. Without *systemd-resolved*, *celily* fails at launch; with
+an image that does not resolve through it, no name resolves.
+
 # RUNTIME SETTINGS
 
 Settings for *celily*(1). All fields are optional.

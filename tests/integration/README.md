@@ -106,10 +106,10 @@ gives the URL to fetch.
 
 The `dns_server` fixture is a DNS server on the host's loopback, UDP and TCP on
 one port (`servers/dns.py`, on dnspython): give its `address` as
-`network.dns_upstream`, and celily's DNS proxy sends it the names it lets
-through. It answers every A query with `ADDRESS` (192.0.2.1) and records every
-query (`queries`, `names`). Names in `truncated` get a truncated answer over
-UDP, for the client to ask again over TCP.
+`network.dns_upstream`, and celily's DNS filter sends it the names it lets
+through, over TCP. It answers every A query with `ADDRESS` (192.0.2.1) and
+records every query with its transport (`queries`, `names`). Names in `large`
+get `MANY_ADDRESSES` instead, an answer of about 2 KB.
 
 Tests run once per cell (guest distribution x instance kind): `arch-container`
 for now. `skip` always carries a reason; known bugs are `xfail(strict=True)`,

@@ -5,10 +5,10 @@ mod git_remote;
 mod util;
 mod validate;
 
-use std::env;
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::{env, fs};
 
 use anyhow::Context;
 use celily_lib::backend::lxd::LxcBackend;
@@ -44,6 +44,9 @@ async fn run() -> anyhow::Result<i32> {
     }
 
     let args = Args::parse();
+
+    // Before anything exists: without it, nothing resolves in the instance.
+    let dns_relay = read_dns_relay()?;
 
     let cwd = env::current_dir().context("failed to get current directory")?;
 
@@ -142,6 +145,7 @@ async fn run() -> anyhow::Result<i32> {
         .distro(distro_kind)
         .limits(limits)
         .network(network)
+        .dns_relay(dns_relay)
         .mounts(ctx.mounts.clone())
         .maybe_secret_provider(secret_provider)
         .container_uid(ctx.container_uid)
@@ -261,6 +265,18 @@ async fn run() -> anyhow::Result<i32> {
     // down. Guaranteed by Instance<Running>'s field declaration order.
     drop(running);
     Ok(code)
+}
+
+/// The `celily-relay` binary, run in the instance for DNS: the one next to
+/// celily's own (symlinks resolved), as cargo builds them.
+///
+/// Ceiling: a package has to install both in one directory. Upgrade path, if
+/// one wants e.g. `/usr/lib/celily/`: a build-time path, this as fallback.
+fn read_dns_relay() -> anyhow::Result<Vec<u8>> {
+    let path = env::current_exe()
+        .context("failed to locate the celily binary")?
+        .with_file_name("celily-relay");
+    fs::read(&path).with_context(|| format!("failed to read the DNS relay {}", path.display()))
 }
 
 #[tokio::main]

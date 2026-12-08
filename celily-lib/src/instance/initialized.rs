@@ -1,11 +1,26 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::Duration;
 
+use tokio::process::Command;
 use tracing::{debug, info};
 
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{InstanceBackend, NetworkBackend};
-use crate::network::NetworkIsolation;
+use crate::network::{DnsRelay, NetworkError, NetworkIsolation};
+
+/// Where the DNS relay is pushed in the instance: gone with a reboot, like
+/// the relay process.
+const DNS_RELAY_PATH: &str = "/run/celily/celily-relay";
+
+/// Where the relay listens. Root only (port 53), and off the addresses of
+/// systemd-resolved's own stub (127.0.0.53 and 127.0.0.54).
+const DNS_RELAY_ADDRESS: &str = "127.0.0.1:53";
+
+/// systemd-resolved drop-in sending every name to the relay. In /run: the
+/// relay does not outlive a reboot either.
+const RESOLVED_DROP_IN_PATH: &str = "/run/systemd/resolved.conf.d/celily.conf";
+const RESOLVED_DROP_IN: &str = "[Resolve]\nDNS=127.0.0.1\nDomains=~.\n";
 
 // ---------------------------------------------------------------------------
 // Initialized state
@@ -97,6 +112,8 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
 
         info!(instance = %self.config.name, "CA cert pushed, trust store rebuilt");
 
+        let dns_relay = self.start_dns_relay().await?;
+
         {
             let mut parents = BTreeSet::new();
             for mount in &self.config.mounts {
@@ -138,11 +155,55 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
             secret_provider: self.secret_provider,
             config: self.config,
             state: Running {
+                dns_relay,
                 guard: self.state.guard,
                 isolation: self.state.isolation,
                 proxy_gateway,
                 proxy_port,
             },
         })
+    }
+
+    /// Push the DNS relay, run it as root, and point systemd-resolved at
+    /// it once it listens.
+    async fn start_dns_relay(&self) -> Result<DnsRelay, InstanceError<IB::Error>> {
+        let name = &self.config.name;
+        self.instance_backend
+            .write_file(name, &self.config.dns_relay, DNS_RELAY_PATH, "0755", 0, 0)
+            .await
+            .map_err(|e| InstanceError::backend("failed to push the DNS relay", e))?;
+
+        let argv = self.instance_backend.exec_argv(
+            name,
+            &[DNS_RELAY_PATH.into(), DNS_RELAY_ADDRESS.into()],
+            &[],
+            Path::new("/"),
+            0,
+            0,
+        );
+        let mut command = Command::new(&argv[0]);
+        command.args(&argv[1..]);
+        let dns_relay = DnsRelay::start(command, self.state.isolation.proxy.dns.clone())
+            .await
+            .map_err(NetworkError::from)?;
+
+        self.instance_backend
+            .write_file(
+                name,
+                RESOLVED_DROP_IN.as_bytes(),
+                RESOLVED_DROP_IN_PATH,
+                "0644",
+                0,
+                0,
+            )
+            .await
+            .map_err(|e| InstanceError::backend("failed to configure systemd-resolved", e))?;
+        self.instance_backend
+            .exec_stdout(name, &["systemctl", "restart", "systemd-resolved"])
+            .await
+            .map_err(|e| InstanceError::backend("failed to restart systemd-resolved", e))?;
+        info!(instance = %name, "DNS goes through the relay");
+
+        Ok(dns_relay)
     }
 }

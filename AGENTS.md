@@ -78,13 +78,13 @@ root device when the flag is passed. This is the one setup call with piped
 stdin; every other setup step keeps stdin `/dev/null`. Network isolation is set
 up after the instance exists, then eth0 is attached with a separate
 `config device add` (it needs the bridge to exist). Then `.start()?` boots,
-waits for systemd, pushes the CA cert, and rebuilds the trust store. Do not use
-`lxc launch` directly. `InstanceGuard::Drop` calls `lxc delete --force` (unless
-`--keep-instance`). The builder accepts `raw_idmap` for containers (not VMs;
-`resolve_context` sets it only with a read-write bind mount) and warns on
-container-only limits applied to VMs. Drop order: `InstanceGuard` is dropped
-before `NetworkIsolation` -- guaranteed by `Instance<Running>`'s field
-declaration order.
+waits for systemd, pushes the CA cert, rebuilds the trust store, and starts the
+DNS relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
+`lxc delete --force` (unless `--keep-instance`). The builder accepts `raw_idmap`
+for containers (not VMs; `resolve_context` sets it only with a read-write bind
+mount) and warns on container-only limits applied to VMs. Drop order:
+`DnsRelay`, then `InstanceGuard`, then `NetworkIsolation` -- guaranteed by
+`Instance<Running>`'s field declaration order.
 
 **Network isolation**: network isolation is mandatory -- every instance gets a
 dedicated bridge with an egress ACL and two per-instance proxies running
@@ -101,9 +101,10 @@ into the instance once systemd is up (`lxc file push`, then a trust store
 rebuild), and `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are injected
 into `lxc exec` *after* user-specified env vars so config cannot override them
 by mistake (the sandbox can always drop them: the bridge ACL is the boundary).
-`Instance<Running>` holds both `InstanceGuard` and `NetworkIsolation` with field
-declaration order guaranteeing the instance is deleted before the bridge is torn
-down.
+`Instance<Running>` holds `DnsRelay`, `InstanceGuard` and `NetworkIsolation`
+with field declaration order guaranteeing the relay is stopped before the
+instance is deleted (its end would be logged as a failure otherwise), and the
+instance deleted before the bridge is torn down.
 
 **DNS filtering**: always on, no config toggle. The bridge ACL restricts DNS to
 the gateway only and the bridge's built-in dnsmasq is configured via
@@ -421,10 +422,12 @@ variant to the `Providers` enum.
   separate lines joined with `\n`. No `both` line.
 - `bridge_name()` produces a max-15-char bridge name from the image prefix and
   UUID: `<prefix6>-<uuid8>`. Linux bridge names are capped at 15 characters.
-- `Instance<Running>` field order: `guard` (InstanceGuard) is declared before
-  `isolation` (NetworkIsolation) so Rust's drop order guarantees the instance is
-  deleted before the isolation bridge is torn down. Reordering these fields will
-  cause `lxc delete` failures.
+- `Instance<Running>` field order: `dns_relay` (DnsRelay) is declared first, so
+  the relay is stopped before the instance is deleted: its end would otherwise
+  be logged as a failure. `guard` (InstanceGuard) is declared before `isolation`
+  (NetworkIsolation) so Rust's drop order guarantees the instance is deleted
+  before the isolation bridge is torn down. Reordering these fields will cause
+  `lxc delete` failures.
 - `CelilyHandler::handle_tunnel` closes every raw tunnel (a CONNECT payload that
   is neither TLS nor HTTP), even to an allowed host: HTTP rules only allow HTTP
   requests, and TCP rules bypass the proxy.

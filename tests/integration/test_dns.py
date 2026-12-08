@@ -2,10 +2,11 @@
 resolver on the host (celily's `dns_upstream`) recording what reached it.
 
 The instance resolves the way a program does: glibc, then the guest's
-resolver, then the bridge's dnsmasq, then celily's DNS proxy.
+resolver, then celily-relay on the guest's loopback, then celily's DNS
+filter, over `lxc exec`.
 """
 
-from servers.dns import ADDRESS
+from servers.dns import ADDRESS, MANY_ADDRESSES
 
 # Under .test (RFC 2606): no real resolver knows these names.
 ALLOWED = "allowed.celily-it.test"
@@ -50,16 +51,20 @@ def test_only_rule_hosts_resolve(celily, dns_server):
     # The property itself: getent cannot tell NXDOMAIN from a failure,
     # the upstream can tell what was sent to it.
     assert dns_server.names == {ALLOWED}
+    # Through the relay: celily forwards its queries over TCP.
+    assert {transport for _, transport in dns_server.queries} == {"tcp"}
 
 
-def test_truncated_answer_is_retried_over_tcp(celily, dns_server):
-    """A UDP answer too big for its datagram comes back truncated: the
-    client asks again over TCP, and that query has to make it through."""
+def test_large_answers_arrive_whole(celily, dns_server):
+    """The relay sends an answer on as it came, whatever its size: it
+    listens on UDP only, a truncated answer could not be asked again over
+    TCP."""
     rule = {"type": "https", "host": ALLOWED}
     celily.fragment = {"network": {"dns_upstream": dns_server.address, "allow": [rule]}}
-    dns_server.truncated.add(ALLOWED)
+    dns_server.large.add(ALLOWED)
 
-    resolved = resolve(celily, ALLOWED)
+    result = celily.run("--", "getent", "ahostsv4", ALLOWED)
 
-    assert resolved[ALLOWED] == (0, ADDRESS)
-    assert (ALLOWED, "tcp") in dns_server.queries
+    assert result.returncode == 0, "the name did not resolve"
+    addresses = {line.split()[0] for line in result.stdout.splitlines()}
+    assert addresses == set(MANY_ADDRESSES)

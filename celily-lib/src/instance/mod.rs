@@ -123,6 +123,8 @@ pub(crate) struct LaunchConfig {
     pub(crate) description: String,
     pub(crate) limits: Limits,
     pub(crate) network: NetworkParams,
+    /// The `celily-relay` binary, run in the instance.
+    pub(crate) dns_relay: Vec<u8>,
 }
 
 // ---------------------------------------------------------------------------
