@@ -1,17 +1,9 @@
-//! Guest side of celily's DNS path.
+//! Guest side of celily's DNS filter: relays UDP queries to stdout and answers
+//! from stdin back to their clients, framed as over TCP. Queries go out under
+//! IDs of the relay's own, since two clients may pick the same one.
 //!
-//! Receives DNS queries on a UDP socket and writes them to stdout, framed as
-//! over TCP: each one preceded by its length as two bytes (RFC 1035 section
-//! 4.2.2). Reads answers framed the same way from stdin, and sends each one
-//! back to the client that asked. celily serves the other end of both pipes
-//! with its DNS filter.
-//!
-//! Clients pick their query IDs independently, so two of them may use the same
-//! one at once: the relay sends each query under an ID of its own, and puts
-//! the client's back into the answer. It reads nothing else of the messages.
-//!
-//! Prints `listening on <address>` on stderr once the socket is bound. Exits 0
-//! when stdin ends, 1 on any other error, 101 on a panic.
+//! Prints `listening on <address>` on stderr once bound. Exits 0 when stdin
+//! ends, 1 on any other error, 101 on a panic.
 
 mod dns;
 mod relay;

@@ -60,8 +60,8 @@ fn read_frame(input: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(message)
 }
 
-/// The frames the relay writes to `stdout`, read on a thread: a frame that
-/// never completes fails the test after `TIMEOUT` instead of hanging it.
+/// The frames from `stdout`, read on a thread: a missing one times out
+/// instead of hanging the test.
 fn frames(mut stdout: ChildStdout) -> Receiver<Vec<u8>> {
     let (frames, received) = mpsc::channel();
     thread::spawn(move || {
@@ -79,8 +79,7 @@ fn write_frame(output: &mut impl Write, message: &[u8]) {
     output.write_all(&[&prefix, message].concat()).unwrap();
 }
 
-/// How the relay exited, killing it and failing the test if it still runs
-/// after `TIMEOUT`.
+/// The relay's exit status. Kills it and fails the test after `TIMEOUT`.
 fn exit_status(child: &mut Child) -> ExitStatus {
     let deadline = Instant::now() + TIMEOUT;
     loop {

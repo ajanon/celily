@@ -10,13 +10,12 @@ use crate::table::Table;
 
 const POISONED: &str = "a panic ends the process";
 
-/// Relays queries from `socket` to `output`, and answers from `input` back to
-/// `socket`, until either direction stops. Returns `Ok` when `input` ends.
+/// Relays queries from `socket` to `output` and answers from `input` back,
+/// until either direction stops: `Ok` when `input` ends.
 ///
-/// Each direction has its own thread: the host stops reading queries while it
-/// cannot write answers, so a single loop could deadlock. The thread still
-/// running when this returns is blocked in a read or a write that std cannot
-/// interrupt: it is not joined, and only ends with the process.
+/// One thread per direction: the host stops reading queries while it cannot
+/// write answers, so a single loop could deadlock. The thread left is blocked
+/// in I/O std cannot interrupt: not joined, it ends with the process.
 pub fn run(
     socket: UdpSocket,
     input: impl Read + Send + 'static,
@@ -37,8 +36,7 @@ pub fn run(
         .expect("each thread reports, or panics and ends the process")
 }
 
-/// Writes each query received on `socket` to `output`, framed, under a relay
-/// ID.
+/// Writes each query from `socket` to `output` as a frame, under a relay ID.
 fn send_queries(
     socket: &UdpSocket,
     table: &Mutex<Table>,
@@ -47,7 +45,7 @@ fn send_queries(
     let mut buffer = vec![0; MAX_LEN];
     loop {
         let (len, client) = socket.recv_from(&mut buffer)?;
-        // Bound to an IPv4 address: no other client can reach the socket.
+        // Never: the socket is IPv4.
         let SocketAddr::V4(client) = client else {
             continue;
         };
@@ -60,8 +58,7 @@ fn send_queries(
     }
 }
 
-/// Sends each framed answer read from `input` back to the client that asked,
-/// under the client's own ID, until `input` ends.
+/// Sends each answer from `input` back to its client, under the client's ID.
 fn send_answers(socket: &UdpSocket, table: &Mutex<Table>, mut input: impl Read) -> io::Result<()> {
     let mut buffer = Vec::new();
     while let Some(frame) = dns::read_frame(&mut input, &mut buffer)? {
@@ -73,8 +70,7 @@ fn send_answers(socket: &UdpSocket, table: &Mutex<Table>, mut input: impl Read) 
             continue;
         };
         answer.set_id(id);
-        // Like any UDP datagram, the answer may be lost: the client retries.
-        // One client's failure must not cut the others off.
+        // UDP: the client retries, and its error must not stop the others.
         let _ = socket.send_to(answer.as_bytes(), client);
     }
     Ok(())

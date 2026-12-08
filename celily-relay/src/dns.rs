@@ -1,23 +1,18 @@
-//! What the relay knows of DNS: the ID at the start of every message, and how
-//! messages are framed on a byte stream. It parses nothing else: the host's
-//! filter does.
+//! All the relay knows of DNS: message IDs, and framing as over TCP.
 
 use std::io::{self, Read, Write};
 
-/// The DNS header (RFC 1035 section 4.1.1): anything shorter is not a DNS
-/// message.
+/// The DNS header (RFC 1035 section 4.1.1).
 const HEADER_LEN: usize = 12;
 
-/// The largest message a two-byte length prefix can carry. Larger than any
-/// UDP payload, so a datagram received into a buffer this size is never
-/// truncated.
+/// The largest message a frame can carry, and more than any UDP payload.
 pub const MAX_LEN: usize = 0xffff;
 
-/// A query or an answer, read up to its ID.
+/// A query or an answer: at least a header.
 pub struct Message<'a>(&'a mut [u8]);
 
 impl<'a> Message<'a> {
-    /// `None` if `bytes` are too short to be a DNS message.
+    /// `None` if `bytes` are shorter than a header.
     pub fn new(bytes: &'a mut [u8]) -> Option<Self> {
         (bytes.len() >= HEADER_LEN).then_some(Self(bytes))
     }
@@ -35,9 +30,8 @@ impl<'a> Message<'a> {
     }
 }
 
-/// Reads one message framed as over TCP (RFC 1035 section 4.2.2): its length
-/// as two bytes, then the message, into `buffer`. Returns `None` if `input`
-/// ends before the frame starts, an error if it ends inside.
+/// Reads a frame into `buffer`: the message length as two bytes, then the
+/// message (RFC 1035 section 4.2.2). `None` if `input` ends between frames.
 pub fn read_frame<'b>(
     input: &mut impl Read,
     buffer: &'b mut Vec<u8>,
@@ -47,12 +41,13 @@ pub fn read_frame<'b>(
         return Ok(None);
     }
     input.read_exact(&mut prefix[1..])?;
+    // A u16: at most `MAX_LEN`, whatever the peer sends.
     buffer.resize(usize::from(u16::from_be_bytes(prefix)), 0);
     input.read_exact(buffer)?;
     Ok(Some(buffer))
 }
 
-/// Writes `message` framed as over TCP, and flushes it.
+/// Writes `message` as a frame, and flushes it.
 pub fn write_frame(output: &mut impl Write, message: &[u8]) -> io::Result<()> {
     let prefix = u16::try_from(message.len())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "message too long to frame"))?;
