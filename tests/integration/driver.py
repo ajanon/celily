@@ -109,7 +109,12 @@ def test(args):
     vm = _vm(args)
     vm.run(["rm", "-rf", "it", "it-tmp", "it-junit.xml"])
     vm.run(["mkdir", "it"])
-    vm.extract({**_tests(), "celily": args.celily}, "it")
+    # The relay too: celily runs the one next to it.
+    binaries = {
+        "celily": args.celily,
+        "celily-relay": args.celily.with_name("celily-relay"),
+    }
+    vm.extract({**_tests(), **binaries}, "it")
     # --basetemp: under HOME, no hidden component, for snap's lxc.
     argv = [
         "uv",
@@ -187,7 +192,12 @@ def main():
     vm_command("up", up)
     vm_command("down", down)
     sub = vm_command("test", test)
-    sub.add_argument("--celily", type=Path, required=True, help="the binary to test")
+    sub.add_argument(
+        "--celily",
+        type=Path,
+        required=True,
+        help="the binary to test, celily-relay next to it",
+    )
     sub.add_argument(
         "--junitxml",
         type=Path,

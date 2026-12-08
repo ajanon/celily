@@ -96,8 +96,10 @@ type ProxyTask = JoinHandle<Result<(), proxyapi::Error>>;
 pub struct ProxelarGuard {
     /// Port of the HTTP proxy on the bridge gateway.
     pub port: u16,
+    /// The DNS filter, for the instance's DNS relay.
+    pub(crate) dns: DnsFilter,
     http: ProxyTask,
-    dns: ProxyTask,
+    dns_proxy: ProxyTask,
     _ca_dir: CleanupDir,
 }
 
@@ -174,8 +176,9 @@ impl ProxelarGuard {
 
         let mut guard = Self {
             port: PROXY_PORT,
+            dns: DnsFilter::new(dns_upstream, &rules, ca_dir),
             http,
-            dns,
+            dns_proxy: dns,
             _ca_dir: ca_dir_guard,
         };
         guard
@@ -214,7 +217,7 @@ impl ProxelarGuard {
 
     /// Fail with the task's own error if a proxy task has stopped.
     async fn check_tasks(&mut self) -> Result<(), ProxelarError> {
-        for (name, task) in [("HTTP", &mut self.http), ("DNS", &mut self.dns)] {
+        for (name, task) in [("HTTP", &mut self.http), ("DNS", &mut self.dns_proxy)] {
             if task.is_finished() {
                 return match task.await {
                     Ok(Ok(())) => Err(ProxelarError::Stopped(name)),
@@ -234,7 +237,7 @@ impl Drop for ProxelarGuard {
     fn drop(&mut self) {
         info!("stopping the proxelar proxies");
         self.http.abort();
-        self.dns.abort();
+        self.dns_proxy.abort();
     }
 }
 

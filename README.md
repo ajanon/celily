@@ -73,6 +73,15 @@ Optional:
    cargo build --release
    ```
 
+   celily runs `celily-relay`, its DNS relay, in every instance: install both
+   binaries in the same directory. The relay runs in the guest, so it has to
+   work there: build it static if the guest's C library may be older than the
+   host's (as `builder/` does):
+
+   ```bash
+   cargo rustc --release -p celily-relay -- -C target-feature=+crt-static
+   ```
+
 1. Build and publish a LXD/Incus image with the required packages (see
    `celily-config(5)` IMAGE REQUIREMENTS).
 
