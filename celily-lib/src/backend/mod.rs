@@ -228,8 +228,6 @@ pub struct CreateBridgeParams {
     pub keep: bool,
     /// The TCP port the HTTP proxy listens on.
     pub proxy_port: u16,
-    /// The UDP port the DNS proxy listens on.
-    pub dns_port: u16,
     /// TCP allow rules for the bridge egress ACL.
     pub allow_tcp: Vec<TcpAllow>,
 }

@@ -115,18 +115,11 @@ impl BridgeGuard for LxdBridgeGuard {}
 // NetworkBackend impl
 // ---------------------------------------------------------------------------
 
-/// Build the dnsmasq configuration for DNS filtering: no upstream
-/// resolvers, no caching, every query forwarded to the DNS proxy on the
-/// gateway.
-fn build_dnsmasq_config(gateway_ip: &str, dns_port: u16) -> String {
-    format!(
-        "no-resolv
-no-poll
-cache-size=0
-server={gateway_ip}#{dns_port}
-"
-    )
-}
+/// dnsmasq configuration: DHCP only. Names resolve through the instance's
+/// DNS relay, never through the bridge. With DNS off, dnsmasq stops
+/// advertising itself as a DNS server too, over DHCP and router
+/// advertisements alike.
+const DNSMASQ_CONFIG: &str = "port=0\n";
 
 #[async_trait]
 impl NetworkBackend for LxcBackend {
@@ -154,10 +147,9 @@ impl NetworkBackend for LxcBackend {
 
         // Add ACL rules and set dnsmasq in parallel. Both are
         // independent -- rules mutate the ACL, dnsmasq mutates the bridge.
-        let dnsmasq_config = build_dnsmasq_config(&gateway_str, params.dns_port);
         let (acl_result, dnsmasq_result) = tokio::join!(
             acl.add_rules(&acl_rules),
-            bridge.set_raw_dnsmasq(&dnsmasq_config)
+            bridge.set_raw_dnsmasq(DNSMASQ_CONFIG)
         );
         acl_result?;
         dnsmasq_result?;
