@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -47,8 +48,8 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
         limits: Limits,
         network: NetworkParams,
         /// The `celily-relay` binary, for the guest: static, or linked
-        /// against a C library the guest has.
-        dns_relay: Vec<u8>,
+        /// against a C library the guest has. Read only to push it.
+        dns_relay: File,
         #[builder(default)] mounts: Vec<Mount>,
         #[builder(default)] extra_devices: Vec<Device>,
         secret_provider: Option<Box<dyn SecretProvider<Error = SecretError>>>,
@@ -268,7 +269,7 @@ mod tests {
                 description: "celily run".into(),
                 limits: Limits::builder().build(),
                 network: NetworkParams::builder().build(),
-                dns_relay: Vec::new(),
+                dns_relay: File::open("/dev/null").unwrap(),
             },
             state: Prepared,
         }

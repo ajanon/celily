@@ -3,6 +3,7 @@ pub mod initialized;
 pub mod prepared;
 pub mod running;
 
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -123,8 +124,8 @@ pub(crate) struct LaunchConfig {
     pub(crate) description: String,
     pub(crate) limits: Limits,
     pub(crate) network: NetworkParams,
-    /// The `celily-relay` binary, run in the instance.
-    pub(crate) dns_relay: Vec<u8>,
+    /// The `celily-relay` binary, run in the instance. Read only to push it.
+    pub(crate) dns_relay: File,
 }
 
 // ---------------------------------------------------------------------------
