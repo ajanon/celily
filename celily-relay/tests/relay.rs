@@ -1,10 +1,15 @@
 //! Runs the relay binary the way celily does: UDP clients on one side, framed
 //! messages on its stdin and stdout.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, UdpSocket};
-use std::process::{Child, ChildStderr, Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long a test waits for a frame or a datagram from the relay.
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Relay {
     child: Child,
@@ -47,12 +52,26 @@ fn message(id: [u8; 2], body: &[u8]) -> Vec<u8> {
     message
 }
 
-fn read_frame(input: &mut impl Read) -> Vec<u8> {
+fn read_frame(input: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut prefix = [0; 2];
-    input.read_exact(&mut prefix).unwrap();
+    input.read_exact(&mut prefix)?;
     let mut message = vec![0; usize::from(u16::from_be_bytes(prefix))];
-    input.read_exact(&mut message).unwrap();
-    message
+    input.read_exact(&mut message)?;
+    Ok(message)
+}
+
+/// The frames the relay writes to `stdout`, read on a thread: a frame that
+/// never completes fails the test after `TIMEOUT` instead of hanging it.
+fn frames(mut stdout: ChildStdout) -> Receiver<Vec<u8>> {
+    let (frames, received) = mpsc::channel();
+    thread::spawn(move || {
+        while let Ok(frame) = read_frame(&mut stdout) {
+            if frames.send(frame).is_err() {
+                break;
+            }
+        }
+    });
+    received
 }
 
 fn write_frame(output: &mut impl Write, message: &[u8]) {
@@ -60,11 +79,25 @@ fn write_frame(output: &mut impl Write, message: &[u8]) {
     output.write_all(&[&prefix, message].concat()).unwrap();
 }
 
+/// How the relay exited, killing it and failing the test if it still runs
+/// after `TIMEOUT`.
+fn exit_status(child: &mut Child) -> ExitStatus {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("the relay did not exit");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn client() -> UdpSocket {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
     socket
 }
 
@@ -78,7 +111,7 @@ fn receive(client: &UdpSocket) -> (Vec<u8>, SocketAddr) {
 fn clients_with_the_same_id_get_their_own_answers() {
     let mut relay = relay();
     let mut stdin = relay.child.stdin.take().unwrap();
-    let mut stdout = relay.child.stdout.take().unwrap();
+    let frames = frames(relay.child.stdout.take().unwrap());
     let (first, second) = (client(), client());
     let id = [0xab, 0xcd];
 
@@ -87,11 +120,11 @@ fn clients_with_the_same_id_get_their_own_answers() {
     first
         .send_to(&message(id, b"first"), relay.address)
         .unwrap();
-    let first_query = read_frame(&mut stdout);
+    let first_query = frames.recv_timeout(TIMEOUT).unwrap();
     second
         .send_to(&message(id, b"second"), relay.address)
         .unwrap();
-    let second_query = read_frame(&mut stdout);
+    let second_query = frames.recv_timeout(TIMEOUT).unwrap();
     assert_eq!(first_query[2..], message(id, b"first")[2..]);
     assert_eq!(second_query[2..], message(id, b"second")[2..]);
     assert_ne!(first_query[..2], second_query[..2]);
@@ -112,7 +145,7 @@ fn clients_with_the_same_id_get_their_own_answers() {
     );
 
     drop(stdin);
-    assert!(relay.child.wait().unwrap().success());
+    assert!(exit_status(&mut relay.child).success());
 }
 
 #[test]
@@ -122,5 +155,5 @@ fn a_truncated_frame_is_an_error() {
     // Announces 12 bytes, sends 1.
     stdin.write_all(&[0, 12, 0xab]).unwrap();
     drop(stdin);
-    assert_eq!(relay.child.wait().unwrap().code(), Some(1));
+    assert_eq!(exit_status(&mut relay.child).code(), Some(1));
 }
