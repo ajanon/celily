@@ -11,7 +11,7 @@
 //! the client's back into the answer. It reads nothing else of the messages.
 //!
 //! Prints `listening on <address>` on stderr once the socket is bound. Exits 0
-//! when stdin ends, 1 on any other error.
+//! when stdin ends, 1 on any other error, 101 on a panic.
 
 mod dns;
 mod relay;
@@ -19,12 +19,20 @@ mod table;
 
 use std::error::Error;
 use std::net::{SocketAddrV4, UdpSocket};
-use std::process::ExitCode;
-use std::{env, io};
+use std::process::{self, ExitCode};
+use std::{env, io, panic};
 
 const USAGE: &str = "usage: celily-relay <ipv4-address>:<port>";
 
 fn main() -> ExitCode {
+    // A panic ends only its own thread: the other direction would run alone.
+    // Not `panic = "abort"`: profiles are per workspace, and celily unwinds
+    // to run its cleanup.
+    let report = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        report(info);
+        process::exit(101);
+    }));
     match try_main() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
