@@ -8,7 +8,7 @@ use std::io;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader, Split};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
@@ -20,6 +20,12 @@ const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The relay's line on stderr once it listens, before the address.
 const READY: &[u8] = b"listening on ";
+
+/// The longest line of the relay's stderr held in memory. The instance writes
+/// there (guest root can, through `/proc/<pid>/fd/2`): a line that never ends
+/// would otherwise grow without bound on the host. The relay's own lines are
+/// far shorter; a longer one is logged in pieces.
+const MAX_LINE: u64 = 1024;
 
 /// Errors that can occur when starting the DNS relay.
 #[derive(Debug, thiserror::Error)]
@@ -76,7 +82,7 @@ impl DnsRelay {
         else {
             unreachable!("all three were piped");
         };
-        let mut stderr = BufReader::new(stderr).split(b'\n');
+        let mut stderr = BufReader::new(stderr);
 
         // The child is killed on drop: when this returns an error too.
         let listening = tokio::time::timeout(READY_TIMEOUT, listening(&mut stderr))
@@ -90,12 +96,12 @@ impl DnsRelay {
                 .map_err(|e| RelayError::io("failed to wait for the DNS relay", e))?;
             return Err(RelayError::Exited(status));
         };
-        info!(%address, "the DNS relay listens in the instance");
+        info!(?address, "the DNS relay listens in the instance");
 
         let task = tokio::spawn(async move {
             // Until it ends: the relay would block on a full pipe.
             let drain = async {
-                while let Ok(Some(line)) = stderr.next_segment().await {
+                while let Ok(Some(line)) = next_line(&mut stderr).await {
                     log_line(&line);
                 }
             };
@@ -132,14 +138,28 @@ impl Drop for DnsRelay {
 
 /// The address in the relay's line saying it listens, or `None` if stderr
 /// ends first. Every line before it goes to the log.
-async fn listening<R: AsyncBufRead + Unpin>(stderr: &mut Split<R>) -> io::Result<Option<String>> {
-    while let Some(line) = stderr.next_segment().await? {
+async fn listening<R: AsyncBufRead + Unpin>(stderr: &mut R) -> io::Result<Option<String>> {
+    while let Some(line) = next_line(stderr).await? {
         if let Some(address) = line.strip_prefix(READY) {
             return Ok(Some(String::from_utf8_lossy(address).into_owned()));
         }
         log_line(&line);
     }
     Ok(None)
+}
+
+/// The next line of the relay's stderr, without its newline, or `None` once
+/// stderr ends. At most `MAX_LINE` bytes: the rest of a longer line comes as
+/// the next ones.
+async fn next_line<R: AsyncBufRead + Unpin>(stderr: &mut R) -> io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    if stderr.take(MAX_LINE).read_until(b'\n', &mut line).await? == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    Ok(Some(line))
 }
 
 /// Log a line of the relay's stderr. Written in the instance: debug-escaped,
@@ -210,5 +230,22 @@ mod tests {
             panic!("expected an exit before listening");
         };
         assert_eq!(status.code(), Some(3));
+    }
+
+    #[tokio::test]
+    async fn stderr_lines_are_read_in_bounded_pieces() {
+        let long = vec![b'x'; 3000];
+        let stderr = [&long[..], b"\nlistening on 127.0.0.1:53\n"].concat();
+        let mut stderr = &stderr[..];
+
+        let mut pieces = Vec::new();
+        while let Some(line) = next_line(&mut stderr).await.unwrap() {
+            pieces.push(line);
+        }
+
+        let max = usize::try_from(MAX_LINE).unwrap();
+        assert!(pieces.iter().all(|piece| piece.len() <= max));
+        assert_eq!(pieces[..pieces.len() - 1].concat(), long);
+        assert_eq!(pieces.last().unwrap(), b"listening on 127.0.0.1:53");
     }
 }
