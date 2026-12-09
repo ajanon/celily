@@ -1,12 +1,15 @@
-//! The two directions of the relay, over any byte stream to the host.
+//! The DNS relay: the two directions, over any byte stream to the host.
+
+mod message;
+mod table;
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use crate::dns::{self, MAX_LEN, Message};
-use crate::table::Table;
+use self::message::{MAX_LEN, Message};
+use self::table::Table;
 
 const POISONED: &str = "a panic ends the process";
 
@@ -54,14 +57,14 @@ fn send_queries(
         };
         let relayed = table.lock().expect(POISONED).insert(client, query.id());
         query.set_id(relayed);
-        dns::write_frame(&mut output, query.as_bytes())?;
+        message::write_frame(&mut output, query.as_bytes())?;
     }
 }
 
 /// Sends each answer from `input` back to its client, under the client's ID.
 fn send_answers(socket: &UdpSocket, table: &Mutex<Table>, mut input: impl Read) -> io::Result<()> {
     let mut buffer = Vec::new();
-    while let Some(frame) = dns::read_frame(&mut input, &mut buffer)? {
+    while let Some(frame) = message::read_frame(&mut input, &mut buffer)? {
         let Some(mut answer) = Message::new(frame) else {
             continue;
         };

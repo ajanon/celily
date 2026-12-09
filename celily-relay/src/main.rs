@@ -6,8 +6,6 @@
 //! ends, 1 on any other error, 101 on a panic.
 
 mod dns;
-mod relay;
-mod table;
 
 use std::error::Error;
 use std::net::{SocketAddrV4, UdpSocket};
@@ -42,5 +40,5 @@ fn try_main() -> Result<(), Box<dyn Error>> {
     let socket = UdpSocket::bind(address.parse::<SocketAddrV4>()?)?;
     eprintln!("listening on {}", socket.local_addr()?);
     // stdout carries the frames: nothing else may write to it.
-    Ok(relay::run(socket, io::stdin(), io::stdout())?)
+    Ok(dns::run(socket, io::stdin(), io::stdout())?)
 }
