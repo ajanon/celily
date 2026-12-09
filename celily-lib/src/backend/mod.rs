@@ -108,6 +108,14 @@ pub trait InstanceBackend: Send + Sync {
         egress: Option<&str>,
     ) -> Result<(), Self::Error>;
 
+    /// Attach `device` to the instance, running or not, as `device_name`.
+    async fn add_device(
+        &self,
+        name: &str,
+        device_name: &str,
+        device: &Device,
+    ) -> Result<(), Self::Error>;
+
     /// Execute a command inside the instance, returning the exit code.
     async fn exec(
         &self,
