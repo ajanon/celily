@@ -161,7 +161,7 @@ pub(crate) fn rule_to_cli_args(rule: &NetworkAclRule) -> Vec<String> {
 /// - A TCP allow rule to the gateway on the proxy port (HTTP proxy).
 /// - One TCP allow rule per entry in `allow_tcp`.
 ///
-/// No DNS: the instance's DNS relay talks to celily over `lxc exec`.
+/// No DNS: the instance's DNS relay reaches celily over a unix socket.
 pub(crate) fn build_rules_from_params(
     params: &crate::backend::CreateBridgeParams,
     gateway_ip: &str,

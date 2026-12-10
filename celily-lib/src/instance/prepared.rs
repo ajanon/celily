@@ -143,6 +143,10 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
     }
 
     pub async fn init(self) -> Result<Instance<IB, NB, Initialized<IB>>, InstanceError<IB::Error>> {
+        if self.config.kind == InstanceKind::Vm {
+            return Err(InstanceError::VmUnsupported);
+        }
+
         // Build backend config and create the instance.
         let instance_config = InstanceConfig {
             image: self.config.image.clone(),

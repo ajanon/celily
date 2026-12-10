@@ -207,6 +207,21 @@ impl crate::backend::InstanceBackend for LxcBackend {
         self.lxc_project_command_async().args(&args).run().await
     }
 
+    async fn add_device(
+        &self,
+        name: &str,
+        device_name: &str,
+        device: &Device,
+    ) -> Result<(), Self::Error> {
+        let mut map = self.device_map(device);
+        let kind = map.remove("type").expect("every device has a type");
+        self.lxc_project_command_async()
+            .args(["config", "device", "add", name, device_name, &kind])
+            .args(map.iter().map(|(key, value)| format!("{key}={value}")))
+            .run()
+            .await
+    }
+
     async fn exec(
         &self,
         name: &str,

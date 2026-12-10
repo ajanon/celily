@@ -17,10 +17,10 @@ A Cargo workspace with two binaries and a shared library:
   opens a shell or runs the configured command with the given arguments.
   Daily-use tool.
 - **`celily-lib`** -- shared types and logic used by `celily`.
-- **`celily-relay`** -- guest-side DNS relay: takes UDP queries in the instance
-  and passes them over stdio to celily's DNS filter, framed as over TCP. Std
+- **`celily-relay`** -- guest-side DNS relay: passes UDP queries in the instance
+  to celily's DNS filter over a mounted unix socket, framed as over TCP. Std
   only, no unsafe code: keep it that way (a static build for any guest, nothing
-  to audit).
+  to audit). Tests may use dev-dependencies.
 
 Images are built externally (a bash script, `lxc publish`, or any automation
 tool) and pointed at via the `image` config key. There is no image builder in
@@ -78,13 +78,15 @@ root device when the flag is passed. This is the one setup call with piped
 stdin; every other setup step keeps stdin `/dev/null`. Network isolation is set
 up after the instance exists, then eth0 is attached with a separate
 `config device add` (it needs the bridge to exist). Then `.start()?` boots,
-waits for systemd, pushes the CA cert, rebuilds the trust store, and starts the
-DNS relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
-`lxc delete --force` (unless `--keep-instance`). The builder accepts `raw_idmap`
-for containers (not VMs; `resolve_context` sets it only with a read-write bind
-mount) and warns on container-only limits applied to VMs. Drop order:
-`DnsRelay`, then `InstanceGuard`, then `NetworkIsolation` -- guaranteed by
-`Instance<Running>`'s field declaration order.
+waits for systemd, pushes the CA cert, rebuilds the trust store, mounts the
+sockets directory, and starts the DNS relay. Do not use `lxc launch` directly.
+`InstanceGuard::Drop` calls `lxc delete --force` (unless `--keep-instance`).
+`.init()` refuses VMs (`InstanceError::VmUnsupported`): a mounted unix socket
+does not reach into a VM. The VM code paths stay for a later vsock transport.
+The builder accepts `raw_idmap` for containers (not VMs; `resolve_context` sets
+it only with a read-write bind mount) and warns on container-only limits applied
+to VMs. Drop order: `DnsRelay`, then `InstanceGuard`, then `NetworkIsolation` --
+guaranteed by `Instance<Running>`'s field declaration order.
 
 **Network isolation**: network isolation is mandatory -- every instance gets a
 dedicated bridge with an egress ACL, and proxelar (`proxyapi`, see
@@ -96,15 +98,18 @@ subnet (`BridgeSubnet::has_instance`): the gateway is a host address other
 containers and LAN peers may route to. TCP rules (`type = "tcp"`) are enforced
 at the bridge ACL (nftables) level and bypass the proxy entirely. The CA is
 generated per instance in a 0700 directory under `$XDG_RUNTIME_DIR`, removed
-when `ProxelarGuard` drops. The CA cert is pushed into the instance once systemd
-is up (`lxc file push`, then a trust store rebuild), and
-`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are injected into `lxc exec`
-*after* user-specified env vars so config cannot override them by mistake (the
-sandbox can always drop them: the bridge ACL is the boundary).
-`Instance<Running>` holds `DnsRelay`, `InstanceGuard` and `NetworkIsolation`
-with field declaration order guaranteeing the relay is stopped before the
-instance is deleted (its end would be logged as a failure otherwise), and the
-instance deleted before the bridge is torn down.
+when `ProxelarGuard` drops. Its `sockets/` subdirectory (0755, sockets 0666,
+each bound before the mount: see `ProxelarGuard::start`) is mounted read-only at
+`/run/celily/sockets`, never the 0700 directory itself (the CA key is there).
+celily only listens there: it never connects to or reads anything under it. The
+CA cert is pushed into the instance once systemd is up (`lxc file push`, then a
+trust store rebuild), and `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are
+injected into `lxc exec` *after* user-specified env vars so config cannot
+override them by mistake (the sandbox can always drop them: the bridge ACL is
+the boundary). `Instance<Running>` holds `DnsRelay`, `InstanceGuard` and
+`NetworkIsolation` with field declaration order guaranteeing the relay is
+stopped before the instance is deleted (its end would be logged as a failure
+otherwise), and the instance deleted before the bridge is torn down.
 
 **DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
 `raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and answers no DNS
@@ -112,21 +117,24 @@ queries (LXD's own nftables rules let port 53 reach the host from the bridge
 whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (opened next
 to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
 anything is created) to `/run/celily/`, runs it as root through `exec_argv`
-listening on `127.0.0.1:53`, waits for its `listening on` line, then points
+(`celily-relay dns 127.0.0.1:53 unix:/run/celily/sockets/dns.sock`), waits for
+its `listening on` line (printed once connected to `dns.sock`), then points
 systemd-resolved at it (drop-in in `/run/systemd/resolved.conf.d/`, restart).
-The relay frames the guest's UDP queries on its stdout as over TCP; `DnsRelay`
-(`network/relay.rs`) serves its stdout and stdin as one connection with
-`DnsFilter` (proxelar's `serve_connection_with_dns_handler`), and logs its
-stderr. `CelilyDnsHandler` (`network/dns_handler.rs`) allows only the hosts of
-HTTP rules (exact name, no path prefixes); everything else gets NXDOMAIN without
-reaching the upstream resolver: `network.dns_upstream` (`address:port`), or by
-default the first `nameserver` of the host's `/etc/resolv.conf`, on port 53,
-over TCP. A relay that ends mid-session is logged, never restarted, and never
-stops celily: names stop resolving. Answers go back to guest clients as they
-come, whatever their size: the relay listens on UDP only, so a truncated answer
-could not be retried (systemd-resolved accepts them). Incus still advertises the
-bridge's IPv6 address as a DNS server (forced in its dnsmasq arguments): nothing
-answers there, and `Domains=~.` sends every name to the relay anyway.
+The relay frames the guest's UDP queries as over TCP. `ProxelarGuard` serves the
+first connection to `dns.sock` with `DnsFilter` (proxelar's
+`serve_connection_with_dns_handler`), and no later one. `DnsRelay`
+(`network/relay.rs`) holds the relay's stdin open (it exits at EOF, so it dies
+with `lxc exec`) and logs its stderr and its end. `CelilyDnsHandler`
+(`network/dns_handler.rs`) allows only the hosts of HTTP rules (exact name, no
+path prefixes); everything else gets NXDOMAIN without reaching the upstream
+resolver: `network.dns_upstream` (`address:port`), or by default the first
+`nameserver` of the host's `/etc/resolv.conf`, on port 53, over TCP. A relay
+that ends mid-session is logged, never restarted, and never stops celily: names
+stop resolving. Answers go back to guest clients as they come, whatever their
+size: the relay listens on UDP only, so a truncated answer could not be retried
+(systemd-resolved accepts them). Incus still advertises the bridge's IPv6
+address as a DNS server (forced in its dnsmasq arguments): nothing answers
+there, and `Domains=~.` sends every name to the relay anyway.
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
 hardcoded default. CLI over config is resolved in `resolve_context`
@@ -440,6 +448,8 @@ variant to the `Providers` enum.
 - `CelilyHandler::handle_tunnel` closes every raw tunnel (a CONNECT payload that
   is neither TLS nor HTTP), even to an allowed host: HTTP rules only allow HTTP
   requests, and TCP rules bypass the proxy.
+- The sockets directory is added once systemd runs (`config device add`), not in
+  the create payload: systemd's tmpfs on `/run` would hide it.
 
 ## Read-tool gotchas
 

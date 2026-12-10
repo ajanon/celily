@@ -515,10 +515,11 @@ running inside the *celily* process, that enforce the allowlist.
 - An HTTP forward proxy and a DNS filter run inside the *celily*
 	process on the host. The container uses the proxy, bound to the
 	bridge gateway IP, as an explicit HTTP forward proxy. The DNS
-	filter has no address: *celily-relay*, run as root in the
+	filter has no network address: *celily-relay*, run as root in the
 	container, listens on _127.0.0.1_ port 53 and passes the queries
-	it gets to *celily* through *lxc exec*. Allowed DNS queries are
-	resolved by _dns\_upstream_.
+	it gets to *celily* through a unix socket, in a read-only mount at
+	_/run/celily/sockets_. Allowed DNS queries are resolved by
+	_dns\_upstream_.
 - *HTTP_PROXY*, *HTTPS_PROXY*, *NO_PROXY* (and their lowercase forms,
 	which curl reads), *NODE_USE_ENV_PROXY* and *NODE_USE_SYSTEM_CA*
 	environment variables are forcibly injected into the container at
