@@ -74,7 +74,25 @@ jobs:
           path: ~/.cache/lima
           key: lima-${{ steps.lima.outputs.version }}-${{ matrix.host }}
       - name: Start the host
+        id: up
         run: tests/integration/driver.py up "${HOST}" --backend="${BACKEND}"
+      # What a failed start does not show: the host's console, and its
+      # boot as it saw it, if it still answers. Before "down", which
+      # deletes the VM.
+      - name: Show the host's logs
+        if: ${{ failure() && steps.up.outcome == 'failure' }}
+        run: |-
+          vm="celily-it-${HOST}-${BACKEND}"
+          for log in ~/.lima/"${vm}"/serial*.log; do
+            printf '::group::%s\n' "${log}"
+            cat "${log}"
+            printf '::endgroup::\n'
+          done
+          printf '::group::journal\n'
+          timeout 120 limactl --tty=false shell "${vm}" \
+            sh -c 'systemctl --failed; sudo cloud-init status --long; sudo journalctl --boot --no-pager' \
+            || true
+          printf '::endgroup::\n'
       # Even when the host failed after its image came: Lima downloads to
       # a temporary file, renamed when complete.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
