@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ajanon/celily"
-description = "Guest-side DNS relay for celily: UDP queries in, TCP-framed messages on stdio"
+description = "Guest-side DNS relay for celily: UDP queries in, TCP-framed messages out on a unix socket"
 authors = ["Alexis Janon"]
 
 [lints.rust]
@@ -14,3 +14,6 @@ unsafe_code = "forbid"
 pedantic = "warn"
 
 [dependencies]
+
+[dev-dependencies]
+tempfile = "3"

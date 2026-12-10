@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 
 pub use params::NetworkParams;
+pub(crate) use proxelar::DNS_SOCKET;
 pub use proxelar::{ProxelarError, ProxelarGuard};
 pub use relay::{DnsRelay, RelayError};
 pub use rule::{AuthConfig, HttpScheme, NetworkRule, QuotaConfig};

@@ -17,10 +17,10 @@ A Cargo workspace with two binaries and a shared library:
   opens a shell or runs the configured command with the given arguments.
   Daily-use tool.
 - **`celily-lib`** -- shared types and logic used by `celily`.
-- **`celily-relay`** -- guest-side DNS relay: takes UDP queries in the instance
-  and passes them over stdio to celily's DNS filter, framed as over TCP. Std
+- **`celily-relay`** -- guest-side DNS relay: passes UDP queries in the instance
+  to celily's DNS filter over a mounted unix socket, framed as over TCP. Std
   only, no unsafe code: keep it that way (a static build for any guest, nothing
-  to audit).
+  to audit). Tests may use dev-dependencies.
 
 Images are built externally (a bash script, `lxc publish`, or any automation
 tool) and pointed at via the `image` config key. There is no image builder in
@@ -117,21 +117,24 @@ queries (LXD's own nftables rules let port 53 reach the host from the bridge
 whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (opened next
 to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
 anything is created) to `/run/celily/`, runs it as root through `exec_argv`
-listening on `127.0.0.1:53`, waits for its `listening on` line, then points
+(`celily-relay dns 127.0.0.1:53 unix:/run/celily/sockets/dns.sock`), waits for
+its `listening on` line (printed once connected to `dns.sock`), then points
 systemd-resolved at it (drop-in in `/run/systemd/resolved.conf.d/`, restart).
-The relay frames the guest's UDP queries on its stdout as over TCP; `DnsRelay`
-(`network/relay.rs`) serves its stdout and stdin as one connection with
-`DnsFilter` (proxelar's `serve_connection_with_dns_handler`), and logs its
-stderr. `CelilyDnsHandler` (`network/dns_handler.rs`) allows only the hosts of
-HTTP rules (exact name, no path prefixes); everything else gets NXDOMAIN without
-reaching the upstream resolver: `network.dns_upstream` (`address:port`), or by
-default the first `nameserver` of the host's `/etc/resolv.conf`, on port 53,
-over TCP. A relay that ends mid-session is logged, never restarted, and never
-stops celily: names stop resolving. Answers go back to guest clients as they
-come, whatever their size: the relay listens on UDP only, so a truncated answer
-could not be retried (systemd-resolved accepts them). Incus still advertises the
-bridge's IPv6 address as a DNS server (forced in its dnsmasq arguments): nothing
-answers there, and `Domains=~.` sends every name to the relay anyway.
+The relay frames the guest's UDP queries as over TCP. `ProxelarGuard` serves the
+first connection to `dns.sock` with `DnsFilter` (proxelar's
+`serve_connection_with_dns_handler`), and no later one. `DnsRelay`
+(`network/relay.rs`) holds the relay's stdin open (it exits at EOF, so it dies
+with `lxc exec`) and logs its stderr and its end. `CelilyDnsHandler`
+(`network/dns_handler.rs`) allows only the hosts of HTTP rules (exact name, no
+path prefixes); everything else gets NXDOMAIN without reaching the upstream
+resolver: `network.dns_upstream` (`address:port`), or by default the first
+`nameserver` of the host's `/etc/resolv.conf`, on port 53, over TCP. A relay
+that ends mid-session is logged, never restarted, and never stops celily: names
+stop resolving. Answers go back to guest clients as they come, whatever their
+size: the relay listens on UDP only, so a truncated answer could not be retried
+(systemd-resolved accepts them). Incus still advertises the bridge's IPv6
+address as a DNS server (forced in its dnsmasq arguments): nothing answers
+there, and `Domains=~.` sends every name to the relay anyway.
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
 hardcoded default. CLI over config is resolved in `resolve_context`
