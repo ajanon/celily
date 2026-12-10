@@ -2,13 +2,13 @@
 //! instance.
 //!
 //! The HTTP proxy runs as a task on the caller's tokio runtime, bound to the
-//! bridge gateway. The DNS filter serves the instance's DNS relay: its stdio
-//! ([`DnsFilter::serve`]), and, as a task, the first connection to its
-//! socket. The CA is generated in a private directory under
-//! `$XDG_RUNTIME_DIR` before the proxy starts: its certificate goes into the
-//! instance, its key stays on the host. The sockets directory, mounted into
-//! the instance, is in there too. [`ProxelarGuard`] stops both tasks and
-//! removes the private directory on drop.
+//! bridge gateway. The DNS filter serves the instance's DNS relay, as a task:
+//! the first connection to its socket. The CA is generated in a private
+//! directory under `$XDG_RUNTIME_DIR` before the proxy starts: its
+//! certificate goes into the instance, its key stays on the host. The
+//! sockets directory, mounted into the instance, is in there too.
+//! [`ProxelarGuard`] stops both tasks and removes the private directory on
+//! drop.
 
 use std::collections::HashMap;
 use std::fs::Permissions;
@@ -20,7 +20,6 @@ use std::{env, fs, future, io};
 
 use proxyapi::ca::Ssl;
 use proxyapi::{DnsConfig, Proxy, ProxyConfig, ProxyMode, UpstreamTlsConfig};
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpStream, UnixListener};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -37,7 +36,7 @@ use crate::backend::BridgeSubnet;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The DNS relay's socket, in the sockets directory.
-const DNS_SOCKET: &str = "dns.sock";
+pub(crate) const DNS_SOCKET: &str = "dns.sock";
 
 /// Where the host resolver is read from. Allowed DNS queries go there.
 const RESOLV_CONF: &str = "/etc/resolv.conf";
@@ -101,8 +100,6 @@ type ProxyTask = JoinHandle<Result<(), proxyapi::Error>>;
 pub struct ProxelarGuard {
     /// Port of the HTTP proxy on the bridge gateway.
     pub port: u16,
-    /// The DNS filter, for the instance's DNS relay.
-    pub(crate) dns_filter: DnsFilter,
     /// The directory of sockets to mount into the instance, read-only.
     pub(crate) sockets_dir: PathBuf,
     http: ProxyTask,
@@ -178,18 +175,14 @@ impl ProxelarGuard {
                 .await
         });
         let dns_filter = DnsFilter::new(dns_upstream, &rules, ca_dir);
-        let dns = tokio::spawn({
-            let dns_filter = dns_filter.clone();
-            async move {
-                if let Err(error) = dns_filter.serve_first(dns_listener).await {
-                    warn!(%error, "the DNS relay connection failed");
-                }
+        let dns = tokio::spawn(async move {
+            if let Err(error) = dns_filter.serve_first(dns_listener).await {
+                warn!(%error, "the DNS relay connection failed");
             }
         });
 
         let mut guard = Self {
             port: PROXY_PORT,
-            dns_filter,
             sockets_dir,
             http,
             dns,
@@ -245,9 +238,7 @@ impl Drop for ProxelarGuard {
     }
 }
 
-/// celily's DNS filter, for connections the caller brings: the queries of
-/// the instance, from its DNS relay.
-#[derive(Clone)]
+/// celily's DNS filter: the queries of the instance, from its DNS relay.
 pub(crate) struct DnsFilter {
     upstream: SocketAddr,
     handler: CelilyDnsHandler,
@@ -267,20 +258,12 @@ impl DnsFilter {
         }
     }
 
-    /// Serve the first connection to `listener`, the DNS relay's, and close
-    /// the listener: no later connection is served.
+    /// Serve the first connection to `listener`, the DNS relay's, until the
+    /// relay closes it: queries framed as over TCP (RFC 1035 4.2.2). The
+    /// listener is closed on accept: no later connection is served.
     pub(crate) async fn serve_first(self, listener: UnixListener) -> Result<(), proxyapi::Error> {
         let (stream, _) = listener.accept().await?;
         drop(listener);
-        self.serve(stream).await
-    }
-
-    /// Serve the queries of `io`, framed as over TCP (RFC 1035 4.2.2),
-    /// until the peer closes it.
-    pub(crate) async fn serve<S: AsyncRead + AsyncWrite>(
-        self,
-        io: S,
-    ) -> Result<(), proxyapi::Error> {
         let config = proxy_config(
             // Ignored for a connection the caller brings.
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
@@ -290,7 +273,7 @@ impl DnsFilter {
             &self.ca_dir,
         );
         Proxy::new(config)
-            .serve_connection_with_dns_handler(io, self.handler, future::pending())
+            .serve_connection_with_dns_handler(stream, self.handler, future::pending())
             .await
     }
 }

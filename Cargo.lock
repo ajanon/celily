@@ -411,6 +411,9 @@ dependencies = [
 [[package]]
 name = "celily-relay"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "cfg-if"

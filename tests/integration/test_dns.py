@@ -3,7 +3,7 @@ resolver on the host (celily's `dns_upstream`) recording what reached it.
 
 The instance resolves the way a program does: glibc, then the guest's
 resolver, then celily-relay on the guest's loopback, then celily's DNS
-filter, over `lxc exec`.
+filter, over a mounted unix socket.
 """
 
 from servers.dns import ADDRESS, MANY_ADDRESSES

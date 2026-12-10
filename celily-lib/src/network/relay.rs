@@ -1,8 +1,7 @@
-//! The host end of the DNS relay. `celily-relay` runs in the instance,
-//! listening on the guest's loopback: it writes the queries it receives to
-//! its stdout, framed as over TCP, and sends the answers it reads from its
-//! stdin back to their clients. celily serves that pair of pipes with its
-//! DNS filter, as one connection.
+//! The DNS relay's process. `celily-relay` runs in the instance, listening
+//! on the guest's loopback, and passes the queries it receives to celily's
+//! DNS filter over a mounted unix socket. celily runs it through `lxc exec`
+//! and holds its stdin open: the relay ends with it.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -12,8 +11,6 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
-
-use super::proxelar::DnsFilter;
 
 /// How long the relay gets to listen, `lxc exec` included.
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -54,33 +51,30 @@ impl RelayError {
 
 /// RAII guard for the DNS relay of one instance.
 ///
-/// Dropping it stops serving the relay and kills the process celily runs it
-/// with (`lxc exec`), without logging its end: drop it before the instance
-/// is deleted.
+/// Dropping it kills the process celily runs it with (`lxc exec`), without
+/// logging its end: drop it before the instance is deleted.
 pub struct DnsRelay {
     task: JoinHandle<()>,
 }
 
 impl DnsRelay {
-    /// Run `command`, the relay in the instance, and serve its queries with
-    /// `filter` once it listens.
+    /// Run `command`, the relay in the instance, until it says it listens
+    /// (connected to the DNS filter by then).
     ///
     /// Past that point nothing is an error: the relay's stderr goes to the
     /// log, and so does its end, after which names no longer resolve in the
     /// instance. It is not restarted: a relay that failed once would likely
     /// fail again.
-    pub(crate) async fn start(mut command: Command, filter: DnsFilter) -> Result<Self, RelayError> {
+    pub(crate) async fn start(mut command: Command) -> Result<Self, RelayError> {
         let mut child = command
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| RelayError::io("failed to start the DNS relay", e))?;
-        let (Some(stdin), Some(stdout), Some(stderr)) =
-            (child.stdin.take(), child.stdout.take(), child.stderr.take())
-        else {
-            unreachable!("all three were piped");
+        let (Some(stdin), Some(stderr)) = (child.stdin.take(), child.stderr.take()) else {
+            unreachable!("both were piped");
         };
         let mut stderr = BufReader::new(stderr);
 
@@ -99,20 +93,12 @@ impl DnsRelay {
         info!(?address, "the DNS relay listens in the instance");
 
         let task = tokio::spawn(async move {
+            // Never written: the relay runs as long as it is open.
+            let _stdin = stdin;
             // Until it ends: the relay would block on a full pipe.
-            let drain = async {
-                while let Ok(Some(line)) = next_line(&mut stderr).await {
-                    log_line(&line);
-                }
-            };
-            // Ends when the relay closes its stdout; closes its stdin when
-            // it does, which ends the relay.
-            let serve = async {
-                if let Err(error) = filter.serve(tokio::io::join(stdout, stdin)).await {
-                    warn!(%error, "the DNS relay connection failed");
-                }
-            };
-            tokio::join!(drain, serve);
+            while let Ok(Some(line)) = next_line(&mut stderr).await {
+                log_line(&line);
+            }
             match child.wait().await {
                 Ok(status) => warn!(
                     %status,
@@ -170,61 +156,43 @@ fn log_line(line: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::Path;
-
     use super::*;
 
-    /// A query for blocked.test, type A, class IN, framed as over TCP.
-    const QUERY: &[u8] = &[
-        0, 30, // length
-        0xbe, 0xef, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, // header: ID, RD, one question
-        7, b'b', b'l', b'o', b'c', b'k', b'e', b'd', 4, b't', b'e', b's', b't', 0, // name
-        0, 1, 0, 1, // type A, class IN
-    ];
-
-    fn sh(script: &str, args: &[&Path]) -> Command {
+    fn sh(script: &str) -> Command {
         let mut command = Command::new("sh");
-        command.args(["-c", script, "sh"]).args(args);
+        command.args(["-c", script]);
         command
     }
 
-    fn filter(dir: &Path) -> DnsFilter {
-        // No rule: no query reaches the upstream.
-        DnsFilter::new("127.0.0.1:9".parse().unwrap(), &[], dir.to_path_buf())
+    #[tokio::test]
+    async fn the_relay_keeps_its_stdin_open() {
+        // Says it listens, then runs until its stdin ends, like the relay.
+        let script =
+            "echo 'celily-relay: noise' >&2; echo 'listening on 127.0.0.1:53' >&2; exec cat";
+
+        let relay = DnsRelay::start(sh(script)).await.unwrap();
+
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!relay.task.is_finished(), "the relay's stdin was closed");
     }
 
     #[tokio::test]
-    async fn queries_are_served_once_the_relay_listens() {
-        let dir = tempfile::tempdir().unwrap();
-        let (query, answer) = (dir.path().join("query"), dir.path().join("answer"));
-        fs::write(&query, QUERY).unwrap();
-        // A relay with one query: closing its stdout ends the connection,
-        // which closes its stdin once the answer is written.
-        let script = "echo 'listening on 127.0.0.1:53' >&2; cat \"$1\"; exec >&-; cat > \"$2\"";
+    async fn the_relay_is_waited_for_once_it_stops() {
+        let script = "echo 'listening on 127.0.0.1:53' >&2; echo 'celily-relay: gone' >&2";
 
-        let mut relay = DnsRelay::start(sh(script, &[&query, &answer]), filter(dir.path()))
-            .await
-            .unwrap();
+        let mut relay = DnsRelay::start(sh(script)).await.unwrap();
+
         tokio::time::timeout(Duration::from_secs(5), &mut relay.task)
             .await
-            .expect("the relay connection did not end")
+            .expect("the relay was not waited for")
             .unwrap();
-
-        let answer = fs::read(&answer).unwrap();
-        let length = usize::from(u16::from_be_bytes([answer[0], answer[1]]));
-        assert_eq!(answer.len(), 2 + length, "one frame");
-        assert_eq!(answer[2..4], [0xbe, 0xef], "the query's ID");
-        assert_eq!(answer[4] & 0x80, 0x80, "a response");
-        assert_eq!(answer[5] & 0x0f, 3, "NXDOMAIN");
     }
 
     #[tokio::test]
     async fn a_relay_that_stops_before_listening_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
         let script = "echo 'celily-relay: Address already in use' >&2; exit 3";
 
-        let result = DnsRelay::start(sh(script, &[]), filter(dir.path())).await;
+        let result = DnsRelay::start(sh(script)).await;
 
         let Err(RelayError::Exited(status)) = result else {
             panic!("expected an exit before listening");

@@ -188,7 +188,7 @@ per-instance MITM proxy.
 - TCP rules allow raw connections to specific IP/port
 - DNS filtering is always on: only the hosts on the same allowlist as HTTP
   resolve. A relay in the container (`celily-relay`) passes the guest's queries
-  to celily through `lxc exec`: the bridge serves no DNS.
+  to celily through a mounted unix socket: the bridge serves no DNS.
 
 ### Secrets
 

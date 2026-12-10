@@ -9,7 +9,7 @@ use tracing::{debug, info};
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend, NetworkBackend};
 use crate::mount::AccessMode;
-use crate::network::{DnsRelay, NetworkError, NetworkIsolation, RelayError};
+use crate::network::{DNS_SOCKET, DnsRelay, NetworkError, NetworkIsolation, RelayError};
 
 /// celily's sockets in the instance: mount point and device name.
 const SOCKETS_DIR: &str = "/run/celily/sockets";
@@ -212,7 +212,12 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
 
         let argv = self.instance_backend.exec_argv(
             name,
-            &[DNS_RELAY_PATH.into(), DNS_RELAY_ADDRESS.into()],
+            &[
+                DNS_RELAY_PATH.into(),
+                "dns".into(),
+                DNS_RELAY_ADDRESS.into(),
+                format!("unix:{SOCKETS_DIR}/{DNS_SOCKET}"),
+            ],
             &[],
             Path::new("/"),
             0,
@@ -220,9 +225,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         );
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]);
-        let dns_relay = DnsRelay::start(command, self.state.isolation.proxy.dns_filter.clone())
-            .await
-            .map_err(NetworkError::from)?;
+        let dns_relay = DnsRelay::start(command).await.map_err(NetworkError::from)?;
 
         // systemd-resolved runs as its own user: `lxc file push
         // --create-dirs` would make the directory 0750 root on LXD.
