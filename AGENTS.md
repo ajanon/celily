@@ -80,11 +80,13 @@ up after the instance exists, then eth0 is attached with a separate
 `config device add` (it needs the bridge to exist). Then `.start()?` boots,
 waits for systemd, pushes the CA cert, rebuilds the trust store, and starts the
 DNS relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
-`lxc delete --force` (unless `--keep-instance`). The builder accepts `raw_idmap`
-for containers (not VMs; `resolve_context` sets it only with a read-write bind
-mount) and warns on container-only limits applied to VMs. Drop order:
-`DnsRelay`, then `InstanceGuard`, then `NetworkIsolation` -- guaranteed by
-`Instance<Running>`'s field declaration order.
+`lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
+(`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
+VM. The VM code paths stay for a later vsock transport. The builder accepts
+`raw_idmap` for containers (not VMs; `resolve_context` sets it only with a
+read-write bind mount) and warns on container-only limits applied to VMs. Drop
+order: `DnsRelay`, then `InstanceGuard`, then `NetworkIsolation` -- guaranteed
+by `Instance<Running>`'s field declaration order.
 
 **Network isolation**: network isolation is mandatory -- every instance gets a
 dedicated bridge with an egress ACL, and proxelar (`proxyapi`, see

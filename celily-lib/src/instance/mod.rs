@@ -44,6 +44,11 @@ pub enum InstanceError<BE: std::error::Error + Send + Sync + 'static> {
     /// The instance did not become ready within the timeout.
     #[error("timed out waiting for instance '{name}' to be ready")]
     Timeout { name: String },
+
+    /// A unix socket mounted from the host does not reach into a VM.
+    /// Ceiling until a vsock transport exists.
+    #[error("VMs are not supported: the instance reaches celily through unix sockets")]
+    VmUnsupported,
 }
 
 impl<BE: std::error::Error + Send + Sync + 'static> InstanceError<BE> {
