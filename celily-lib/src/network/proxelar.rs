@@ -2,15 +2,18 @@
 //! instance.
 //!
 //! The HTTP proxy runs as a task on the caller's tokio runtime, bound to the
-//! bridge gateway. The DNS filter has no listener: it serves the connection
-//! of the instance's DNS relay ([`DnsFilter::serve`]). The CA is generated in
-//! a private directory under `$XDG_RUNTIME_DIR` before the proxy starts: its
-//! certificate goes into the instance, its key stays on the host.
-//! [`ProxelarGuard`] stops the proxy and removes the CA directory on drop.
+//! bridge gateway. The DNS filter serves the instance's DNS relay: its stdio
+//! ([`DnsFilter::serve`]), and, as a task, the first connection to its
+//! socket. The CA is generated in a private directory under
+//! `$XDG_RUNTIME_DIR` before the proxy starts: its certificate goes into the
+//! instance, its key stays on the host. The sockets directory, mounted into
+//! the instance, is in there too. [`ProxelarGuard`] stops both tasks and
+//! removes the private directory on drop.
 
 use std::collections::HashMap;
+use std::fs::Permissions;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs, future, io};
@@ -18,10 +21,10 @@ use std::{env, fs, future, io};
 use proxyapi::ca::Ssl;
 use proxyapi::{DnsConfig, Proxy, ProxyConfig, ProxyMode, UpstreamTlsConfig};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, UnixListener};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tracing::info;
+use tracing::{info, warn};
 
 use super::dns_handler::CelilyDnsHandler;
 use super::handler::CelilyHandler;
@@ -32,6 +35,9 @@ use crate::backend::BridgeSubnet;
 
 /// How long the HTTP proxy gets to start accepting connections.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The DNS relay's socket, in the sockets directory.
+const DNS_SOCKET: &str = "dns.sock";
 
 /// Where the host resolver is read from. Allowed DNS queries go there.
 const RESOLV_CONF: &str = "/etc/resolv.conf";
@@ -89,20 +95,24 @@ type ProxyTask = JoinHandle<Result<(), proxyapi::Error>>;
 
 /// RAII guard for the in-process proxelar of one instance.
 ///
-/// Dropping it aborts the HTTP proxy task (its listener closes; open
-/// connections end with the instance) and then removes the CA directory.
+/// Dropping it aborts the HTTP proxy and DNS filter tasks (their listeners
+/// close; open connections end with the instance) and then removes the
+/// private directory.
 pub struct ProxelarGuard {
     /// Port of the HTTP proxy on the bridge gateway.
     pub port: u16,
     /// The DNS filter, for the instance's DNS relay.
-    pub(crate) dns: DnsFilter,
+    pub(crate) dns_filter: DnsFilter,
+    /// The directory of sockets to mount into the instance, read-only.
+    pub(crate) sockets_dir: PathBuf,
     http: ProxyTask,
+    dns: JoinHandle<()>,
     _ca_dir: CleanupDir,
 }
 
 impl ProxelarGuard {
     /// Start the HTTP proxy on the gateway of `subnet`, enforcing `rules`
-    /// for the clients of `subnet`, and set up the DNS filter with the same
+    /// for the clients of `subnet`, and the DNS filter with the same
     /// `rules`. Allowed DNS queries go to `dns_upstream`, or to the host's
     /// first nameserver without one.
     ///
@@ -137,6 +147,18 @@ impl ProxelarGuard {
         let ca_dir_guard = CleanupDir::new(ca_dir.clone());
         let ca_cert = generate_ca(&ca_dir).await?;
 
+        // Mounted read-only into the instance, which sees an owner it does
+        // not map: open to all, whatever the umask. Bound before the mount:
+        // chmod goes by path, and under raw.idmap the instance could swap
+        // the socket for a symbolic link.
+        let sockets_dir = ca_dir.join("sockets");
+        let dns_socket = sockets_dir.join(DNS_SOCKET);
+        let context = |e| ProxelarError::io_ctx("listening for the DNS relay", e);
+        fs::create_dir(&sockets_dir).map_err(context)?;
+        fs::set_permissions(&sockets_dir, Permissions::from_mode(0o755)).map_err(context)?;
+        let dns_listener = UnixListener::bind(&dns_socket).map_err(context)?;
+        fs::set_permissions(&dns_socket, Permissions::from_mode(0o666)).map_err(context)?;
+
         info!(
             gateway = %gateway_ip,
             http_port = PROXY_PORT,
@@ -155,11 +177,22 @@ impl ProxelarGuard {
                 .start_with_handler(http_handler, future::pending())
                 .await
         });
+        let dns_filter = DnsFilter::new(dns_upstream, &rules, ca_dir);
+        let dns = tokio::spawn({
+            let dns_filter = dns_filter.clone();
+            async move {
+                if let Err(error) = dns_filter.serve_first(dns_listener).await {
+                    warn!(%error, "the DNS relay connection failed");
+                }
+            }
+        });
 
         let mut guard = Self {
             port: PROXY_PORT,
-            dns: DnsFilter::new(dns_upstream, &rules, ca_dir),
+            dns_filter,
+            sockets_dir,
             http,
+            dns,
             _ca_dir: ca_dir_guard,
         };
         guard
@@ -206,8 +239,9 @@ impl ProxelarGuard {
 
 impl Drop for ProxelarGuard {
     fn drop(&mut self) {
-        info!("stopping the proxelar HTTP proxy");
+        info!("stopping the proxelar HTTP proxy and DNS filter");
         self.http.abort();
+        self.dns.abort();
     }
 }
 
@@ -231,6 +265,14 @@ impl DnsFilter {
             handler: CelilyDnsHandler::new(rules),
             ca_dir,
         }
+    }
+
+    /// Serve the first connection to `listener`, the DNS relay's, and close
+    /// the listener: no later connection is served.
+    pub(crate) async fn serve_first(self, listener: UnixListener) -> Result<(), proxyapi::Error> {
+        let (stream, _) = listener.accept().await?;
+        drop(listener);
+        self.serve(stream).await
     }
 
     /// Serve the queries of `io`, framed as over TCP (RFC 1035 4.2.2),
@@ -298,7 +340,67 @@ fn first_nameserver(resolv_conf: &str) -> Option<IpAddr> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixStream;
+
     use super::*;
+
+    /// A query for blocked.test, type A, class IN, framed as over TCP.
+    const QUERY: &[u8] = &[
+        0, 30, // length
+        0xbe, 0xef, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, // header: ID, RD, one question
+        7, b'b', b'l', b'o', b'c', b'k', b'e', b'd', 4, b't', b'e', b's', b't', 0, // name
+        0, 1, 0, 1, // type A, class IN
+    ];
+
+    #[tokio::test]
+    async fn the_dns_filter_serves_the_first_connection_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dns.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        // No rule: no query reaches the upstream.
+        let filter = DnsFilter::new("127.0.0.1:9".parse().unwrap(), &[], dir.path().into());
+        let served = tokio::spawn(filter.serve_first(listener));
+
+        let mut relay = UnixStream::connect(&path).await.unwrap();
+        relay.write_all(QUERY).await.unwrap();
+        let mut prefix = [0; 2];
+        relay.read_exact(&mut prefix).await.unwrap();
+        let mut answer = vec![0; usize::from(u16::from_be_bytes(prefix))];
+        relay.read_exact(&mut answer).await.unwrap();
+        assert_eq!(answer[..2], [0xbe, 0xef], "the query's ID");
+        assert_eq!(answer[2] & 0x80, 0x80, "a response");
+        assert_eq!(answer[3] & 0x0f, 3, "NXDOMAIN");
+
+        // Refused, or queued then reset (on connect or read): a child another
+        // test forks holds the listener until it execs. Never answered.
+        match UnixStream::connect(&path).await {
+            Err(error) => assert!(
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::ConnectionRefused | io::ErrorKind::ConnectionReset
+                ),
+                "{error}"
+            ),
+            Ok(mut late) => {
+                let _ = late.write_all(QUERY).await;
+                let read = tokio::time::timeout(Duration::from_secs(5), late.read(&mut prefix))
+                    .await
+                    .expect("a later connection was left pending");
+                assert!(
+                    !matches!(read, Ok(n) if n > 0),
+                    "a later connection was answered"
+                );
+            },
+        }
+
+        drop(relay);
+        tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .expect("the DNS filter did not stop with the relay")
+            .unwrap()
+            .unwrap();
+    }
 
     #[test]
     fn first_nameserver_skips_comments_and_unusable_entries() {

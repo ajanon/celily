@@ -7,8 +7,13 @@ use tokio::process::Command;
 use tracing::{debug, info};
 
 use super::{Instance, InstanceError, InstanceGuard, Running};
-use crate::backend::{InstanceBackend, NetworkBackend};
+use crate::backend::{Device, InstanceBackend, NetworkBackend};
+use crate::mount::AccessMode;
 use crate::network::{DnsRelay, NetworkError, NetworkIsolation, RelayError};
+
+/// celily's sockets in the instance: mount point and device name.
+const SOCKETS_DIR: &str = "/run/celily/sockets";
+const SOCKETS_DEVICE: &str = "celily-sockets";
 
 /// Where the DNS relay is pushed in the instance: gone with a reboot, like
 /// the relay process.
@@ -114,6 +119,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
 
         info!(instance = %self.config.name, "CA cert pushed, trust store rebuilt");
 
+        self.mount_sockets().await?;
         let dns_relay = self.start_dns_relay().await?;
 
         {
@@ -166,6 +172,24 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         })
     }
 
+    /// Mount celily's sockets directory, read-only, once systemd runs: its
+    /// tmpfs on /run would hide an earlier mount.
+    async fn mount_sockets(&self) -> Result<(), InstanceError<IB::Error>> {
+        // Ceiling: under raw.idmap (read-write bind mounts only), guest root
+        // can probably remount this read-write (untested), then break its
+        // own sockets or fill the host's runtime directory. The CA stays out
+        // of reach. Upgrade path: one file device per socket.
+        let sockets = Device::Disk {
+            source: self.state.isolation.proxy.sockets_dir.clone(),
+            target: SOCKETS_DIR.into(),
+            access: AccessMode::ReadOnly,
+        };
+        self.instance_backend
+            .add_device(&self.config.name, SOCKETS_DEVICE, &sockets)
+            .await
+            .map_err(|e| InstanceError::backend("failed to mount celily's sockets", e))
+    }
+
     /// Push the DNS relay, run it as root, and point systemd-resolved at
     /// it once it listens.
     async fn start_dns_relay(&self) -> Result<DnsRelay, InstanceError<IB::Error>> {
@@ -196,7 +220,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         );
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]);
-        let dns_relay = DnsRelay::start(command, self.state.isolation.proxy.dns.clone())
+        let dns_relay = DnsRelay::start(command, self.state.isolation.proxy.dns_filter.clone())
             .await
             .map_err(NetworkError::from)?;
 
