@@ -4,9 +4,16 @@ resolver on the host (celily's `dns_upstream`) recording what reached it.
 The instance resolves the way a program does: glibc, then the guest's
 resolver, then celily-relay on the guest's loopback, then celily's DNS
 filter, over a mounted unix socket.
+
+DNS is off in the instance for now (`DNS` in celily-lib's network module):
+the resolution tests are skipped.
 """
 
+import pytest
+
 from servers.dns import ADDRESS, MANY_ADDRESSES
+
+DNS_OFF = pytest.mark.skip(reason="DNS is off in the instance")
 
 # Under .test (RFC 2606): no real resolver knows these names.
 ALLOWED = "allowed.celily-it.test"
@@ -41,6 +48,7 @@ def resolve(celily, *names):
     return {name: (int(code), address) for name, code, address in lines}
 
 
+@DNS_OFF
 def test_only_rule_hosts_resolve(celily, dns_server):
     # No request is made: the rule is there for its host.
     rule = {"type": "https", "host": ALLOWED}
@@ -59,6 +67,7 @@ def test_only_rule_hosts_resolve(celily, dns_server):
     assert {transport for _, transport in dns_server.queries} == {"tcp"}
 
 
+@DNS_OFF
 def test_large_answers_arrive_whole(celily, dns_server):
     """The relay sends an answer on as it came, whatever its size: it
     listens on UDP only, a truncated answer could not be asked again over
@@ -75,7 +84,7 @@ def test_large_answers_arrive_whole(celily, dns_server):
 
 
 # What the instance sees of celily's sockets: lists them, writes next to
-# them, and connects to the DNS socket once more.
+# them, and connects to the DNS socket.
 SOCKETS = r"""
 echo $(ls -A /run/celily/sockets)
 touch /run/celily/sockets/x 2>&1
@@ -84,13 +93,14 @@ printf 'curl %s\n' "$?"
 """
 
 
-def test_the_sockets_mount_is_read_only_and_served_once(celily):
+def test_the_sockets_mount_is_read_only(celily):
     result = celily.run("--", "bash", "-c", SOCKETS)
 
     assert result.returncode == 0, "celily failed"
     listing, touch, connect = result.stdout.splitlines()
-    # The sockets only: on the host, the CA key is one directory up.
-    assert listing == "dns.sock http.sock"
+    # The sockets only: on the host, the CA key is one directory up. DNS is
+    # off: no DNS socket.
+    assert listing == "http.sock"
     assert touch.endswith("Read-only file system"), touch
-    # The relay's connection is the only one served.
+    # Nothing listens for DNS.
     assert connect == f"curl {CURL_COULDNT_CONNECT}"

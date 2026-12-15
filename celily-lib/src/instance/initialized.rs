@@ -10,6 +10,7 @@ use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend};
 use crate::mount::AccessMode;
 use crate::network::{
+    DNS,
     DNS_SOCKET,
     HTTP_SOCKET,
     NetworkError,
@@ -133,8 +134,13 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
 
         self.mount_sockets().await?;
         self.push_relay().await?;
-        let dns_relay = self.start_relay(Service::Dns).await?;
-        self.resolve_through_relay().await?;
+        let dns_relay = if DNS {
+            let relay = self.start_relay(Service::Dns).await?;
+            self.resolve_through_relay().await?;
+            Some(relay)
+        } else {
+            None
+        };
         let http_relay = self.start_relay(Service::Http).await?;
 
         {
