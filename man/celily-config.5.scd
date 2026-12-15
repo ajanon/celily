@@ -402,15 +402,6 @@ Resource limits for *celily*(1). All fields are optional.
 	the container can launch a DoS attack against other hosts (see
 	*NETWORK SECURITY* in *celily*(1)).
 
-*network_ingress* = _string_
-	Incoming network bandwidth limit in bit/s (e.g. *100Mbit*).
-	Supported suffixes: *bit*, *kbit*, *Mbit*, *Gbit*
-	(decimal) and *Kibit*, *Mibit*, *Gibit* (binary).
-
-*network_egress* = _string_
-	Outgoing network bandwidth limit in bit/s. Same suffix support as
-	_network_ingress_.
-
 *disk_priority* = _integer_
 	Disk I/O priority (0--10, 0 = lowest priority). Containers only. Ignored on VMs.
 

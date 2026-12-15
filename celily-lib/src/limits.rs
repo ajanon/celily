@@ -28,10 +28,4 @@ pub struct Limits {
 
     /// Memory enforcement mode ("soft" or "hard"). Containers only.
     pub memory_enforce: Option<String>,
-
-    /// Incoming network bandwidth limit (e.g. "100Mbit").
-    pub network_ingress: Option<String>,
-
-    /// Outgoing network bandwidth limit (e.g. "50Mbit").
-    pub network_egress: Option<String>,
 }

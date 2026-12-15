@@ -110,8 +110,6 @@ async fn run() -> anyhow::Result<i32> {
         .processes(ctx.processes)
         .maybe_disk_priority(ctx.disk_priority)
         .maybe_memory_enforce(ctx.memory_enforce.clone())
-        .maybe_network_ingress(ctx.network_ingress.clone())
-        .maybe_network_egress(ctx.network_egress.clone())
         .build();
 
     let network = NetworkParams::builder()

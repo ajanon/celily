@@ -33,8 +33,6 @@ pub struct RunContext {
     pub processes: i32,
     pub disk_priority: Option<u32>,
     pub memory_enforce: Option<String>,
-    pub network_ingress: Option<String>,
-    pub network_egress: Option<String>,
     pub exec_uid: u32,
     pub exec_gid: u32,
     pub container_uid: u32,
@@ -100,8 +98,6 @@ pub fn resolve_context(
     let processes = args.processes.or(cfg.limits.processes).unwrap_or(1024);
     let disk_priority = cfg.limits.disk_priority;
     let memory_enforce = cfg.limits.memory_enforce.clone();
-    let network_ingress = cfg.limits.network_ingress.clone();
-    let network_egress = cfg.limits.network_egress.clone();
 
     let container_uid = args.container_uid.or(cfg.container_uid).unwrap_or(1000);
     let container_gid = args.container_gid.or(cfg.container_gid).unwrap_or(1000);
@@ -336,8 +332,6 @@ pub fn resolve_context(
         processes,
         disk_priority,
         memory_enforce,
-        network_ingress,
-        network_egress,
         exec_uid,
         exec_gid,
         container_uid,

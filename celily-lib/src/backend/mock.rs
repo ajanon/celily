@@ -63,13 +63,7 @@ impl super::InstanceBackend for MockInstanceBackend {
         Ok(())
     }
 
-    async fn attach_to_bridge(
-        &self,
-        name: &str,
-        bridge: &str,
-        _ingress: Option<&str>,
-        _egress: Option<&str>,
-    ) -> Result<(), Self::Error> {
+    async fn attach_to_bridge(&self, name: &str, bridge: &str) -> Result<(), Self::Error> {
         self.calls
             .lock()
             .unwrap()

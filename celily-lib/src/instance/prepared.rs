@@ -191,12 +191,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
 
         // Attach instance to the isolation bridge.
         self.instance_backend
-            .attach_to_bridge(
-                &self.config.name,
-                &self.config.bridge_name,
-                self.config.limits.network_ingress.as_deref(),
-                self.config.limits.network_egress.as_deref(),
-            )
+            .attach_to_bridge(&self.config.name, &self.config.bridge_name)
             .await
             .map_err(|e| InstanceError::backend("failed to attach instance to bridge", e))?;
 

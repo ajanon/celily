@@ -100,13 +100,7 @@ pub trait InstanceBackend: Send + Sync {
     fn delete(&self, name: &str) -> Result<(), Self::Error>;
 
     /// Override the default NIC to connect to the given bridge.
-    async fn attach_to_bridge(
-        &self,
-        name: &str,
-        bridge: &str,
-        ingress: Option<&str>,
-        egress: Option<&str>,
-    ) -> Result<(), Self::Error>;
+    async fn attach_to_bridge(&self, name: &str, bridge: &str) -> Result<(), Self::Error>;
 
     /// Attach `device` to the instance, running or not, as `device_name`.
     async fn add_device(
