@@ -49,7 +49,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
         network: NetworkParams,
         /// The `celily-relay` binary, for the guest: static, or linked
         /// against a C library the guest has. Read only to push it.
-        dns_relay: File,
+        relay: File,
         #[builder(default)] mounts: Vec<Mount>,
         #[builder(default)] extra_devices: Vec<Device>,
         secret_provider: Option<Box<dyn SecretProvider<Error = SecretError>>>,
@@ -95,7 +95,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
             description,
             limits,
             network,
-            dns_relay,
+            relay,
         };
 
         Self {
@@ -273,7 +273,7 @@ mod tests {
                 description: "celily run".into(),
                 limits: Limits::builder().build(),
                 network: NetworkParams::builder().build(),
-                dns_relay: File::open("/dev/null").unwrap(),
+                relay: File::open("/dev/null").unwrap(),
             },
             state: Prepared,
         }
