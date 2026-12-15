@@ -50,9 +50,9 @@ const RESOLVED_DROP_IN: &str = "[Resolve]\nDNS=127.0.0.1\nDomains=~.\n";
 pub struct Initialized<IB: InstanceBackend> {
     /// RAII guard -- deletes the instance on drop (unless keep).
     /// Declared before `isolation` so the instance is deleted before
-    /// the bridge is torn down.
+    /// the proxy stops.
     pub guard: InstanceGuard<IB>,
-    /// Network isolation (proxy + bridge guard).
+    /// Network isolation (the proxy).
     pub isolation: NetworkIsolation,
     /// PEM-encoded CA certificate of the MITM proxy.
     pub ca_cert: String,

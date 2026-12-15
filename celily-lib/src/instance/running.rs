@@ -20,7 +20,7 @@ pub struct Running<IB: InstanceBackend> {
     /// RAII guard -- deletes the instance on drop (unless keep).
     /// Declared before `isolation` for correct drop order.
     pub guard: InstanceGuard<IB>,
-    /// Network isolation (proxy + bridge guard).
+    /// Network isolation (the proxy).
     pub isolation: NetworkIsolation,
 }
 

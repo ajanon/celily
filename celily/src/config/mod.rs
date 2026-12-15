@@ -101,8 +101,8 @@ pub struct Config {
     /// attempting to use `auth.secret` in a network allow rule without a
     /// configured provider is an error.
     pub secret_provider: Option<celily_lib::Providers>,
-    /// Network isolation configuration. When enabled, the instance gets a
-    /// dedicated bridge with an egress ACL and a per-instance MITM proxy.
+    /// Network isolation configuration: the instance has no network
+    /// interface, and reaches a per-instance MITM proxy and DNS filter only.
     #[merge(strategy = Merge::merge)]
     pub network: NetworkConfig,
     /// Mount the project directory read-write, `.git` included. Ignored in

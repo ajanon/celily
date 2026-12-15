@@ -50,7 +50,7 @@ celily is built on two rules:
 - The proxy is the network boundary. The only egress path for HTTP traffic is
   the per-instance proxy. `HTTP_PROXY` and `HTTPS_PROXY` are injected at the
   highest priority and cannot be overridden by user config or `--env`. Tools
-  that bypass the proxy hit the bridge ACL and get dropped.
+  that bypass the proxy find no network interface to send through.
 
 ## Config merging
 

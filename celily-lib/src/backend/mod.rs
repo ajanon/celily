@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -99,9 +98,6 @@ pub trait InstanceBackend: Send + Sync {
     /// Synchronous because it is called from Drop.
     fn delete(&self, name: &str) -> Result<(), Self::Error>;
 
-    /// Override the default NIC to connect to the given bridge.
-    async fn attach_to_bridge(&self, name: &str, bridge: &str) -> Result<(), Self::Error>;
-
     /// Attach `device` to the instance, running or not, as `device_name`.
     async fn add_device(
         &self,
@@ -159,70 +155,5 @@ pub trait InstanceBackend: Send + Sync {
 // NetworkBackend
 // ---------------------------------------------------------------------------
 
-/// RAII guard that tears down a network bridge on drop.
-pub trait BridgeGuard: Send + Sync {
-    // Drop handles teardown.
-}
-
-/// A bridge's IPv4 gateway and subnet prefix length, as in `10.0.0.1/24`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BridgeSubnet {
-    /// The gateway: the host's own address on the bridge.
-    pub gateway: Ipv4Addr,
-    /// Prefix length of the subnet, at most 32.
-    pub prefix_len: u8,
-}
-
-impl BridgeSubnet {
-    /// Parse `<gateway>/<prefix length>`, LXD's `ipv4.address` format.
-    #[must_use]
-    pub fn parse(cidr: &str) -> Option<Self> {
-        let (gateway, prefix_len) = cidr.split_once('/')?;
-        let prefix_len = prefix_len.parse().ok().filter(|&len| len <= 32)?;
-        Some(Self {
-            gateway: gateway.parse().ok()?,
-            prefix_len,
-        })
-    }
-}
-
-/// Manages per-instance network isolation bridges.
-#[async_trait]
-pub trait NetworkBackend: Send + Sync {
-    /// The error type returned by all operations.
-    type Error: std::error::Error + Send + Sync + 'static;
-
-    /// Create an isolated bridge and return a guard that deletes it on drop,
-    /// along with the bridge's subnet.
-    async fn create_bridge(
-        &self,
-        name: &str,
-        params: &CreateBridgeParams,
-    ) -> Result<(Box<dyn BridgeGuard>, BridgeSubnet), Self::Error>;
-}
-
-/// Parameters for creating an isolated network bridge.
-#[derive(Debug, Clone)]
-pub struct CreateBridgeParams {
-    /// Whether to keep the bridge after the process exits.
-    pub keep: bool,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bridge_subnet_parses_lxd_addresses_only() {
-        assert_eq!(
-            BridgeSubnet::parse("10.35.140.1/24"),
-            Some(BridgeSubnet {
-                gateway: "10.35.140.1".parse().unwrap(),
-                prefix_len: 24,
-            })
-        );
-        for invalid in ["10.0.0.1", "10.0.0.1/33", "fd42::1/64", "none"] {
-            assert_eq!(BridgeSubnet::parse(invalid), None, "{invalid}");
-        }
-    }
-}
+/// Nothing left to manage: the instance has no network interface.
+pub trait NetworkBackend: Send + Sync {}

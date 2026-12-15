@@ -50,17 +50,6 @@ pub fn instance_name(cwd: &Path, home: &Path, image: &str, uuid: &Uuid) -> Strin
     format!("{image_prefix}-{path_part}-{uuid8}")
 }
 
-/// Build a short bridge name (max 15 characters) from the image name and
-/// instance UUID.
-///
-/// Format: `<prefix6>-<uuid8>`. Linux bridge names are limited to 15 chars.
-pub fn bridge_name(image: &str, uuid: &Uuid) -> String {
-    let uuid8 = &uuid.to_string()[..8];
-    let prefix = sanitized_image_prefix(image);
-    let prefix: String = prefix.chars().take(6).collect();
-    format!("{prefix}-{uuid8}")
-}
-
 /// Derive a short, LXD-safe prefix from an image name.
 ///
 /// Takes the last component after the final `:` or `/`, keeps only
@@ -92,12 +81,6 @@ mod tests {
     fn instance_name_truncates_uuid() {
         let name = instance_name(Path::new("/tmp/x"), Path::new("/home/user"), "img", &U);
         assert!(name.ends_with("-deadbeef"), "got: {name}");
-    }
-
-    #[test]
-    fn bridge_name_truncates_uuid() {
-        let name = bridge_name("myimage", &U);
-        assert_eq!(name, "myimag-deadbeef");
     }
 
     #[test]
@@ -150,25 +133,6 @@ mod tests {
         let name = instance_name(cwd, home, "celily", &U);
         assert!(name.starts_with("celily-"));
         assert!(name.len() <= 63);
-    }
-
-    #[test]
-    fn bridge_name_length() {
-        let name = bridge_name("images:archlinux/current/default", &U);
-        assert_eq!(
-            name.len(),
-            15,
-            "bridge name is {} chars: {name}",
-            name.len()
-        );
-        assert_eq!(name, "defaul-deadbeef");
-    }
-
-    #[test]
-    fn bridge_name_from_short_image() {
-        let name = bridge_name("celily", &U);
-        assert!(name.len() <= 15);
-        assert_eq!(name, "celily-deadbeef");
     }
 
     #[test]

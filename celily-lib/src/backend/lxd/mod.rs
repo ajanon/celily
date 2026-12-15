@@ -1,9 +1,7 @@
-mod acl;
-mod bridge;
 pub mod instance;
-pub mod network;
 mod payload;
 
+use crate::backend::NetworkBackend;
 use crate::command::{AsyncCommandExt, CommandError};
 
 /// LXC-family backend -- spawns the `lxc` or `incus` CLI for all operations.
@@ -113,33 +111,12 @@ impl LxcBackend {
         }
     }
 
-    /// Build a command that targets the default project.
-    /// Used for network operations (bridge networks are unsupported
-    /// in non-default LXD projects).
-    pub(super) fn lxc_command(&self) -> std::process::Command {
-        let mut cmd = std::process::Command::new(self.daemon.binary());
-        if let Some(ref remote) = self.remote {
-            cmd.args(["--remote", remote]);
-        }
-        cmd
-    }
-
     /// Build a command scoped to the configured project.
-    /// Used for instance and profile operations.
     pub(super) fn lxc_project_command(&self) -> std::process::Command {
         let mut cmd = std::process::Command::new(self.daemon.binary());
         if let Some(ref project) = self.project {
             cmd.args(["--project", project]);
         }
-        if let Some(ref remote) = self.remote {
-            cmd.args(["--remote", remote]);
-        }
-        cmd
-    }
-
-    /// Async variant of [`lxc_command`](Self::lxc_command).
-    pub(super) fn lxc_command_async(&self) -> tokio::process::Command {
-        let mut cmd = tokio::process::Command::new(self.daemon.binary());
         if let Some(ref remote) = self.remote {
             cmd.args(["--remote", remote]);
         }
@@ -158,3 +135,5 @@ impl LxcBackend {
         cmd
     }
 }
+
+impl NetworkBackend for LxcBackend {}

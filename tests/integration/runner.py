@@ -21,14 +21,11 @@ from backend import Created, Kind
 # Seconds. Below the pytest-timeout backstop in pyproject.toml.
 RUN_TIMEOUT = 300
 
-# celily's info log lines naming what it creates, in deletion order: the
-# instance uses the bridge, the bridge uses the ACL. Names, not a diff of
-# the backend before and after: a diff would also see the objects of other
-# xdist workers, and of other users of a local LXD.
+# celily's info log lines naming what it creates. Names, not a diff of the
+# backend before and after: a diff would also see the objects of other xdist
+# workers, and of other users of a local LXD.
 CREATED_LOG = {
     Kind.INSTANCE: re.compile(r"building instance name=(\S+)"),
-    Kind.BRIDGE: re.compile(r"created isolation bridge bridge=(\S+)"),
-    Kind.ACL: re.compile(r"created network ACL acl=(\S+)"),
 }
 
 

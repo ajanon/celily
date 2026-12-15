@@ -13,8 +13,6 @@ from abc import ABC, abstractmethod
 
 class Kind(enum.Enum):
     INSTANCE = "instance"
-    BRIDGE = "bridge"
-    ACL = "acl"
 
 
 @dataclasses.dataclass(frozen=True)

@@ -17,8 +17,8 @@ Most features are built with the following principles:
 
 ### Network isolation
 
-Each environment gets its own virtual network bridge, where egress is denied by
-default.
+Each environment has no network interface, only its loopback: egress is denied
+by default.
 
 Only HTTP and DNS can currently be in the network allowlist.
 
@@ -174,10 +174,10 @@ and mounted read-only by default and:
 
 ### Network isolation
 
-Every invocation creates a dedicated network bridge with an egress ACL and a
-per-instance MITM proxy.
+Every invocation gets a per-instance MITM proxy, and nothing else.
 
-- A dedicated bridge is created with an nftables ACL that blocks all egress.
+- The container has no network interface, only its loopback: nothing leaves it
+  but through celily.
 - A per-instance proxy, running inside the celily process
   ([proxelar](https://github.com/emanuele-em/proxelar)), enforces an HTTP
   host/path allowlist and injects authentication headers where configured. HTTPS
@@ -187,7 +187,7 @@ per-instance MITM proxy.
   passes each connection on through a mounted unix socket.
 - DNS filtering is always on: only the hosts on the same allowlist as HTTP
   resolve. A relay in the container (`celily-relay`) passes the guest's queries
-  to celily through a mounted unix socket: the bridge serves no DNS.
+  to celily through a mounted unix socket.
 
 ### Secrets
 
