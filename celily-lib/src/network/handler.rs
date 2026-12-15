@@ -1,9 +1,8 @@
 //! HTTP allowlist handler for the in-process proxelar proxy.
 //!
-//! Only the instance is served: the proxy listens on the host's address on
-//! the bridge, which other containers and LAN peers may be able to route to.
-//! Requests from outside the bridge subnet, or from the gateway (the host
-//! itself), get a 403 before any rule is looked at.
+//! Only the instance is served: the proxy listens on a unix socket mounted
+//! into it alone. A client that is not on a unix socket gets a 403 before
+//! any rule is looked at.
 //!
 //! Requests are matched against the HTTP allow rules in order; the first
 //! match wins:
@@ -52,7 +51,6 @@ use proxyapi::{
 use tracing::warn;
 
 use super::rule::{HttpScheme, NetworkRule, QuotaConfig};
-use crate::backend::BridgeSubnet;
 
 /// Methods allowed by a rule that does not list any.
 const DEFAULT_METHODS: [&str; 2] = ["GET", "HEAD"];
@@ -79,22 +77,15 @@ pub(crate) struct CelilyHandler {
     auth_secrets: Arc<HashMap<String, String>>,
     /// Quota state, one entry per rule (same index as `rules`).
     quotas: Arc<[Mutex<QuotaWindow>]>,
-    /// The instance bridge: the only clients served.
-    subnet: BridgeSubnet,
 }
 
 impl CelilyHandler {
-    pub(crate) fn new(
-        rules: Vec<NetworkRule>,
-        auth_secrets: HashMap<String, String>,
-        subnet: BridgeSubnet,
-    ) -> Self {
+    pub(crate) fn new(rules: Vec<NetworkRule>, auth_secrets: HashMap<String, String>) -> Self {
         let quotas = rules.iter().map(|_| Mutex::default()).collect();
         Self {
             rules: rules.into(),
             auth_secrets: Arc::new(auth_secrets),
             quotas,
-            subnet,
         }
     }
 
@@ -114,17 +105,13 @@ impl HttpHandler for CelilyHandler {
         ctx: &HttpContext,
         mut request: ProxyRequest,
     ) -> RequestOrResponse {
-        // The proxy listens on a TCP address, so every client is an Ip.
-        // Anything else (a Unix socket, a variant added upstream) is no
-        // instance of ours: refused, like a client outside the bridge.
-        let ClientInfo::Ip(client) = &ctx.client else {
-            warn!(client = ?ctx.client, "refusing a proxy client that is not on the bridge");
+        // The proxy listens on a unix socket, so every client is Unix. Its
+        // credentials say nothing: a guest uid, mapped or not. Anything else
+        // (an Ip, a variant added upstream) is no instance of ours.
+        let ClientInfo::Unix(_) = &ctx.client else {
+            warn!(client = ?ctx.client, "refusing a proxy client that is not on its socket");
             return self.reject(StatusCode::FORBIDDEN, b"Not a client of this proxy\n");
         };
-        if !self.subnet.has_instance(client.ip()) {
-            warn!(%client, "refusing a proxy client outside the instance bridge");
-            return self.reject(StatusCode::FORBIDDEN, b"Not a client of this proxy\n");
-        }
         let Some(host) = request.head.uri.host() else {
             return self.reject(StatusCode::BAD_REQUEST, b"request is missing a host\n");
         };
@@ -359,7 +346,12 @@ mod tests {
     }
 
     fn test_handler(rules: Vec<NetworkRule>, secrets: HashMap<String, String>) -> CelilyHandler {
-        CelilyHandler::new(rules, secrets, BridgeSubnet::parse("10.0.0.1/24").unwrap())
+        CelilyHandler::new(rules, secrets)
+    }
+
+    /// A client of the proxy's socket: a guest process, whatever its uid.
+    fn instance() -> HttpContext {
+        HttpContext::new(ClientInfo::Unix(UnixClient::new(1000, 1000, None)))
     }
 
     fn http_rule(host: &str) -> NetworkRule {
@@ -387,8 +379,9 @@ mod tests {
     }
 
     async fn handle(handler: &mut CelilyHandler, method: &str, uri: &str) -> RequestOrResponse {
-        let ctx = HttpContext::new(ClientInfo::Ip("10.0.0.2:40000".parse().unwrap()));
-        handler.handle_request(&ctx, request(method, uri)).await
+        handler
+            .handle_request(&instance(), request(method, uri))
+            .await
     }
 
     /// Status of the synthesized response, or `None` when forwarded.
@@ -665,30 +658,36 @@ mod tests {
     #[tokio::test]
     async fn raw_tunnels_are_closed_even_to_allowed_hosts() {
         let mut h = test_handler(vec![http_rule("api.example.com")], HashMap::new());
-        let ctx = HttpContext::new(ClientInfo::Ip("10.0.0.2:40000".parse().unwrap()));
         let authority = Authority::from_static("api.example.com:22");
-        let decision = h.handle_tunnel(&ctx, &authority).await;
+        let decision = h.handle_tunnel(&instance(), &authority).await;
         assert_eq!(decision, TunnelDecision::Close);
     }
 
     #[tokio::test]
-    async fn clients_outside_the_bridge_get_403() {
+    async fn clients_of_the_socket_are_served_whatever_their_uid() {
         let mut h = test_handler(vec![http_rule("api.example.com")], HashMap::new());
-        let ip = |addr: &str| ClientInfo::Ip(addr.parse().unwrap());
-        // A Unix socket client of uid 1000 is no client of the bridge.
-        let unix = ClientInfo::Unix(UnixClient::new(1000, 1000, None));
-        for client in [
-            ip("10.0.0.1:40000"),
-            ip("10.0.1.2:40000"),
-            ip("127.0.0.1:40000"),
-            unix,
-        ] {
-            let ctx = HttpContext::new(client.clone());
+        for uid in [0, 1000, 1_000_000, u32::MAX] {
+            let ctx = HttpContext::new(ClientInfo::Unix(UnixClient::new(uid, uid, None)));
+            let response = h
+                .handle_request(&ctx, request("GET", "https://api.example.com/"))
+                .await;
+            assert!(
+                matches!(response, RequestOrResponse::Request(_)),
+                "uid {uid} was refused"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn clients_not_on_the_socket_get_403() {
+        let mut h = test_handler(vec![http_rule("api.example.com")], HashMap::new());
+        for client in ["10.0.0.2:40000", "127.0.0.1:40000", "[::1]:40000"] {
+            let ctx = HttpContext::new(ClientInfo::Ip(client.parse().unwrap()));
             let response = h
                 .handle_request(&ctx, request("GET", "https://api.example.com/"))
                 .await;
             let RequestOrResponse::Response(r) = response else {
-                panic!("{client:?} was served");
+                panic!("{client} was served");
             };
             assert_eq!(r.head.status, StatusCode::FORBIDDEN);
         }
@@ -707,7 +706,7 @@ mod tests {
             quota: None,
         };
         let mut h = test_handler(vec![rule], HashMap::new());
-        let ctx = HttpContext::new(ClientInfo::Ip("10.0.0.2:40000".parse().unwrap()));
+        let ctx = instance();
         for name in METHOD_OVERRIDE_HEADERS.map(str::to_ascii_uppercase) {
             let mut r = request("POST", "https://api.example.com/");
             r.head.headers.set(&name, "DELETE").unwrap();

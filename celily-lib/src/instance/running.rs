@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::Path;
 
+use super::initialized::HTTP_RELAY_ADDRESS;
 use super::{Instance, InstanceError, InstanceGuard};
 use crate::backend::{ExecStdio, InstanceBackend, NetworkBackend};
 use crate::network::{NetworkIsolation, Relay};
@@ -12,18 +13,15 @@ use crate::network::{NetworkIsolation, Relay};
 
 /// Instance booted and ready to run commands.
 pub struct Running<IB: InstanceBackend> {
-    /// The DNS relay. Declared first: stopped before the instance is
-    /// deleted, its end is not logged as a failure.
+    /// The relays. Declared first: stopped before the instance is deleted,
+    /// their end is not logged as a failure.
     pub dns_relay: Relay,
+    pub http_relay: Relay,
     /// RAII guard -- deletes the instance on drop (unless keep).
     /// Declared before `isolation` for correct drop order.
     pub guard: InstanceGuard<IB>,
     /// Network isolation (proxy + bridge guard).
     pub isolation: NetworkIsolation,
-    /// Proxy gateway IP.
-    pub proxy_gateway: String,
-    /// Proxy port.
-    pub proxy_port: u16,
 }
 
 // ---------------------------------------------------------------------------
@@ -42,10 +40,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Running<IB>> {
         cwd: Option<&Path>,
         stdio: ExecStdio,
     ) -> Result<i32, InstanceError<IB::Error>> {
-        let proxy_url = format!(
-            "http://{}:{}",
-            self.state.proxy_gateway, self.state.proxy_port
-        );
+        let proxy_url = format!("http://{HTTP_RELAY_ADDRESS}");
         let cwd = cwd.unwrap_or(&self.config.container_home);
 
         let code = self

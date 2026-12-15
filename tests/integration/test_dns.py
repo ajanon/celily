@@ -77,7 +77,7 @@ def test_large_answers_arrive_whole(celily, dns_server):
 # What the instance sees of celily's sockets: lists them, writes next to
 # them, and connects to the DNS socket once more.
 SOCKETS = r"""
-ls -A /run/celily/sockets
+echo $(ls -A /run/celily/sockets)
 touch /run/celily/sockets/x 2>&1
 curl --silent --max-time 10 --unix-socket /run/celily/sockets/dns.sock http://celily/
 printf 'curl %s\n' "$?"
@@ -90,7 +90,7 @@ def test_the_sockets_mount_is_read_only_and_served_once(celily):
     assert result.returncode == 0, "celily failed"
     listing, touch, connect = result.stdout.splitlines()
     # The sockets only: on the host, the CA key is one directory up.
-    assert listing == "dns.sock"
+    assert listing == "dns.sock http.sock"
     assert touch.endswith("Read-only file system"), touch
     # The relay's connection is the only one served.
     assert connect == f"curl {CURL_COULDNT_CONNECT}"

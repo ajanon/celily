@@ -6,10 +6,9 @@ mod relay;
 pub mod rule;
 
 use std::collections::HashMap;
-use std::net::IpAddr;
 
 pub use params::NetworkParams;
-pub(crate) use proxelar::DNS_SOCKET;
+pub(crate) use proxelar::{DNS_SOCKET, HTTP_SOCKET};
 pub use proxelar::{ProxelarError, ProxelarGuard};
 pub(crate) use relay::Service;
 pub use relay::{Relay, RelayError};
@@ -46,7 +45,6 @@ pub enum NetworkError {
 /// so the instance is gone before the bridge is deleted.
 pub struct NetworkIsolation {
     pub proxy: ProxelarGuard,
-    pub gateway_ip: IpAddr,
     pub bridge_guard: Box<dyn BridgeGuard>,
 }
 
@@ -61,7 +59,7 @@ impl NetworkIsolation {
         network: &NetworkParams,
         provider: Option<&dyn SecretProvider<Error = SecretError>>,
     ) -> Result<(Self, String), NetworkError> {
-        let (bridge_guard, subnet) = backend
+        let (bridge_guard, _) = backend
             .create_bridge(bridge_name, params)
             .await
             .map_err(|e| NetworkError::Backend(Box::new(e)))?;
@@ -84,7 +82,6 @@ impl NetworkIsolation {
 
         let (proxy, ca_cert) = ProxelarGuard::start(
             bridge_name,
-            subnet,
             network.allow.clone(),
             auth_secrets,
             network.dns_upstream,
@@ -94,7 +91,6 @@ impl NetworkIsolation {
         Ok((
             Self {
                 proxy,
-                gateway_ip: IpAddr::V4(subnet.gateway),
                 bridge_guard,
             },
             ca_cert,

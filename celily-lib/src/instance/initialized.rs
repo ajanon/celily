@@ -9,7 +9,15 @@ use tracing::{debug, info};
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend, NetworkBackend};
 use crate::mount::AccessMode;
-use crate::network::{DNS_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError, Service};
+use crate::network::{
+    DNS_SOCKET,
+    HTTP_SOCKET,
+    NetworkError,
+    NetworkIsolation,
+    Relay,
+    RelayError,
+    Service,
+};
 
 /// celily's sockets in the instance: mount point and device name.
 const SOCKETS_DIR: &str = "/run/celily/sockets";
@@ -19,9 +27,13 @@ const SOCKETS_DEVICE: &str = "celily-sockets";
 /// the relay processes.
 const RELAY_PATH: &str = "/run/celily/celily-relay";
 
-/// Where the relay listens. Root only (port 53), and off the addresses of
-/// systemd-resolved's own stub (127.0.0.53 and 127.0.0.54).
+/// Where the DNS relay listens. Root only (port 53), and off the addresses
+/// of systemd-resolved's own stub (127.0.0.53 and 127.0.0.54).
 const DNS_RELAY_ADDRESS: &str = "127.0.0.1:53";
+
+/// Where the HTTP relay listens: the proxy of the instance's clients
+/// (`HTTP_PROXY`).
+pub(super) const HTTP_RELAY_ADDRESS: &str = "127.0.0.1:34975";
 
 /// systemd-resolved drop-in sending every name to the relay. In /run: the
 /// relay does not outlive a reboot either.
@@ -123,6 +135,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         self.push_relay().await?;
         let dns_relay = self.start_relay(Service::Dns).await?;
         self.resolve_through_relay().await?;
+        let http_relay = self.start_relay(Service::Http).await?;
 
         {
             let mut parents = BTreeSet::new();
@@ -156,9 +169,6 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
             }
         }
 
-        let proxy_gateway = self.state.isolation.gateway_ip.to_string();
-        let proxy_port = self.state.isolation.proxy.port;
-
         Ok(Instance {
             instance_backend: self.instance_backend,
             network_backend: self.network_backend,
@@ -166,10 +176,9 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
             config: self.config,
             state: Running {
                 dns_relay,
+                http_relay,
                 guard: self.state.guard,
                 isolation: self.state.isolation,
-                proxy_gateway,
-                proxy_port,
             },
         })
     }
@@ -212,8 +221,11 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
 
     /// Run the relay of `service` as root, until it listens.
     async fn start_relay(&self, service: Service) -> Result<Relay, InstanceError<IB::Error>> {
+        // Ceiling: the HTTP relay needs no privilege, but nobody (65534) is
+        // shared with the image's daemons. Upgrade path: a uid of its own.
         let (command, address, socket) = match service {
             Service::Dns => ("dns", DNS_RELAY_ADDRESS, DNS_SOCKET),
+            Service::Http => ("tcp", HTTP_RELAY_ADDRESS, HTTP_SOCKET),
         };
         let argv = self.instance_backend.exec_argv(
             &self.config.name,
