@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::{Instance, InstanceError, InstanceGuard};
 use crate::backend::{ExecStdio, InstanceBackend, NetworkBackend};
-use crate::network::{DnsRelay, NetworkIsolation};
+use crate::network::{NetworkIsolation, Relay};
 
 // ---------------------------------------------------------------------------
 // Running state
@@ -14,7 +14,7 @@ use crate::network::{DnsRelay, NetworkIsolation};
 pub struct Running<IB: InstanceBackend> {
     /// The DNS relay. Declared first: stopped before the instance is
     /// deleted, its end is not logged as a failure.
-    pub dns_relay: DnsRelay,
+    pub dns_relay: Relay,
     /// RAII guard -- deletes the instance on drop (unless keep).
     /// Declared before `isolation` for correct drop order.
     pub guard: InstanceGuard<IB>,

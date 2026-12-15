@@ -9,7 +9,7 @@ use tracing::{debug, info};
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend, NetworkBackend};
 use crate::mount::AccessMode;
-use crate::network::{DNS_SOCKET, DnsRelay, NetworkError, NetworkIsolation, RelayError};
+use crate::network::{DNS_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError, Service};
 
 /// celily's sockets in the instance: mount point and device name.
 const SOCKETS_DIR: &str = "/run/celily/sockets";
@@ -192,14 +192,14 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
 
     /// Push the DNS relay, run it as root, and point systemd-resolved at
     /// it once it listens.
-    async fn start_dns_relay(&self) -> Result<DnsRelay, InstanceError<IB::Error>> {
+    async fn start_dns_relay(&self) -> Result<Relay, InstanceError<IB::Error>> {
         let name = &self.config.name;
         let mut relay = Vec::new();
         (&self.config.dns_relay)
             .read_to_end(&mut relay)
             .map_err(|source| {
                 NetworkError::from(RelayError::Io {
-                    context: "failed to read the DNS relay binary",
+                    context: "failed to read the DNS relay binary".into(),
                     source,
                 })
             })?;
@@ -225,7 +225,9 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         );
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]);
-        let dns_relay = DnsRelay::start(command).await.map_err(NetworkError::from)?;
+        let dns_relay = Relay::start(Service::Dns, command)
+            .await
+            .map_err(NetworkError::from)?;
 
         // systemd-resolved runs as its own user: `lxc file push
         // --create-dirs` would make the directory 0750 root on LXD.

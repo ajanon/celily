@@ -85,8 +85,9 @@ sockets directory, and starts the DNS relay. Do not use `lxc launch` directly.
 does not reach into a VM. The VM code paths stay for a later vsock transport.
 The builder accepts `raw_idmap` for containers (not VMs; `resolve_context` sets
 it only with a read-write bind mount) and warns on container-only limits applied
-to VMs. Drop order: `DnsRelay`, then `InstanceGuard`, then `NetworkIsolation` --
-guaranteed by `Instance<Running>`'s field declaration order.
+to VMs. Drop order: the DNS relay's `Relay`, then `InstanceGuard`, then
+`NetworkIsolation` -- guaranteed by `Instance<Running>`'s field declaration
+order.
 
 **Network isolation**: network isolation is mandatory -- every instance gets a
 dedicated bridge with an egress ACL, and proxelar (`proxyapi`, see
@@ -106,10 +107,10 @@ CA cert is pushed into the instance once systemd is up (`lxc file push`, then a
 trust store rebuild), and `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are
 injected into `lxc exec` *after* user-specified env vars so config cannot
 override them by mistake (the sandbox can always drop them: the bridge ACL is
-the boundary). `Instance<Running>` holds `DnsRelay`, `InstanceGuard` and
-`NetworkIsolation` with field declaration order guaranteeing the relay is
-stopped before the instance is deleted (its end would be logged as a failure
-otherwise), and the instance deleted before the bridge is torn down.
+the boundary). `Instance<Running>` holds the DNS relay's `Relay`,
+`InstanceGuard` and `NetworkIsolation` with field declaration order guaranteeing
+the relay is stopped before the instance is deleted (its end would be logged as
+a failure otherwise), and the instance deleted before the bridge is torn down.
 
 **DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
 `raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and answers no DNS
@@ -122,7 +123,7 @@ its `listening on` line (printed once connected to `dns.sock`), then points
 systemd-resolved at it (drop-in in `/run/systemd/resolved.conf.d/`, restart).
 The relay frames the guest's UDP queries as over TCP. `ProxelarGuard` serves the
 first connection to `dns.sock` with `DnsFilter` (proxelar's
-`serve_connection_with_dns_handler`), and no later one. `DnsRelay`
+`serve_connection_with_dns_handler`), and no later one. `Relay`
 (`network/relay.rs`) holds the relay's stdin open (it exits at EOF, so it dies
 with `lxc exec`) and logs its stderr and its end. `CelilyDnsHandler`
 (`network/dns_handler.rs`) allows only the hosts of HTTP rules (exact name, no
@@ -439,9 +440,9 @@ variant to the `Providers` enum.
   separate lines joined with `\n`. No `both` line.
 - `bridge_name()` produces a max-15-char bridge name from the image prefix and
   UUID: `<prefix6>-<uuid8>`. Linux bridge names are capped at 15 characters.
-- `Instance<Running>` field order: `dns_relay` (DnsRelay) is declared first, so
-  the relay is stopped before the instance is deleted: its end would otherwise
-  be logged as a failure. `guard` (InstanceGuard) is declared before `isolation`
+- `Instance<Running>` field order: `dns_relay` (Relay) is declared first, so the
+  relay is stopped before the instance is deleted: its end would otherwise be
+  logged as a failure. `guard` (InstanceGuard) is declared before `isolation`
   (NetworkIsolation) so Rust's drop order guarantees the instance is deleted
   before the isolation bridge is torn down. Reordering these fields will cause
   `lxc delete` failures.
