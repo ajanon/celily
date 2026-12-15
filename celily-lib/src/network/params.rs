@@ -5,11 +5,6 @@ use bon::Builder;
 use super::rule::NetworkRule;
 use crate::backend::{CreateBridgeParams, TcpAllow};
 
-/// The fixed TCP port the HTTP proxy listens on. Each instance gets its
-/// own bridge with a unique gateway IP, so there is no cross-instance
-/// port contention.
-pub(crate) const PROXY_PORT: u16 = 34975;
-
 /// Network isolation parameters for an environment.
 #[derive(Debug, Clone, Builder)]
 pub struct NetworkParams {
@@ -42,11 +37,7 @@ impl NetworkParams {
             })
             .collect();
 
-        CreateBridgeParams {
-            keep,
-            proxy_port: PROXY_PORT,
-            allow_tcp,
-        }
+        CreateBridgeParams { keep, allow_tcp }
     }
 }
 
@@ -69,7 +60,6 @@ mod tests {
         let params = make_params(vec![]);
         let cbp = params.to_create_bridge_params(false);
         assert!(!cbp.keep);
-        assert_eq!(cbp.proxy_port, PROXY_PORT);
         assert!(cbp.allow_tcp.is_empty());
     }
 

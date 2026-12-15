@@ -508,10 +508,10 @@ per-instance LXD/Incus bridge with an egress ACL and per-instance proxies,
 running inside the *celily* process, that enforce the allowlist.
 
 - A dedicated bridge is created for the instance with an egress ACL
-	that blocks all traffic except TCP connections to the proxy and to
-	the destinations of TCP rules. LXD and Incus still let DNS (port
-	53) reach the host from the bridge; the bridge's dnsmasq serves
-	DHCP only, with its DNS turned off.
+	that blocks all traffic except TCP connections to the destinations
+	of TCP rules. LXD and Incus still let DNS (port 53) reach the host
+	from the bridge; the bridge's dnsmasq serves DHCP only, with its DNS
+	turned off.
 - An HTTP forward proxy and a DNS filter run inside the *celily*
 	process on the host. Neither has a network address: *celily-relay*,
 	run as root in the container, listens on its loopback and passes
@@ -532,9 +532,9 @@ running inside the *celily* process, that enforce the allowlist.
 	TLS-terminated connections through the proxy are trusted.
 
 If the agent ignores the proxy environment variables and attempts
-a direct connection, the bridge ACL rejects it: only the proxy and
-the destinations of TCP rules are reachable. The proxy is the only
-working path to HTTP/HTTPS.
+a direct connection, the bridge ACL rejects it: only the destinations
+of TCP rules are reachable. The proxy is the only working path to
+HTTP/HTTPS.
 
 A CONNECT tunnel through the proxy must carry TLS or HTTP: any other
 tunnel (SSH, for example) is closed, whatever its target. Use a TCP

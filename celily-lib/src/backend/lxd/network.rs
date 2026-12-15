@@ -138,9 +138,7 @@ impl NetworkBackend for LxcBackend {
         let bridge = LxdBridge::create(Arc::clone(&lxd), name, params.keep).await?;
 
         let subnet = bridge.get_subnet().await?;
-        let gateway_str = subnet.gateway.to_string();
-
-        let acl_rules = acl::build_rules_from_params(params, &gateway_str);
+        let acl_rules = acl::build_rules_from_params(params);
 
         // RAII guard for the ACL -- any failure from here on destroys
         // both the ACL and the bridge (in that order).

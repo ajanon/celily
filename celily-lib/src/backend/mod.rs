@@ -221,8 +221,6 @@ pub struct TcpAllow {
 pub struct CreateBridgeParams {
     /// Whether to keep the bridge after the process exits.
     pub keep: bool,
-    /// The TCP port the HTTP proxy listens on.
-    pub proxy_port: u16,
     /// TCP allow rules for the bridge egress ACL.
     pub allow_tcp: Vec<TcpAllow>,
 }

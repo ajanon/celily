@@ -178,8 +178,7 @@ Every invocation creates a dedicated network bridge with an egress ACL and a
 per-instance MITM proxy.
 
 - A dedicated bridge is created with an nftables ACL that blocks all egress
-  except TCP connections to the proxy (proxy IP available inside the container
-  via HTTP_PROXY and HTTPS_PROXY) and to the destinations of TCP rules.
+  except TCP connections to the destinations of TCP rules.
 - A per-instance proxy, running inside the celily process
   ([proxelar](https://github.com/emanuele-em/proxelar)), enforces an HTTP
   host/path allowlist and injects authentication headers where configured. HTTPS
