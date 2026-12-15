@@ -28,8 +28,7 @@
 //! and is forwarded. Anything else gets a 403.
 //!
 //! Raw tunnels (CONNECT payloads that are neither TLS nor HTTP) are always
-//! closed: HTTP rules only allow HTTP requests, and TCP rules are enforced
-//! by the bridge ACL, without the proxy.
+//! closed: HTTP rules only allow HTTP requests.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -152,10 +151,7 @@ impl HttpHandler for CelilyHandler {
             headers,
             quota,
             ..
-        } = &rules[index]
-        else {
-            unreachable!("rule_matches only matches HTTP rules");
-        };
+        } = &rules[index];
 
         if let Some(quota) = quota {
             let allowed = self.quotas[index]
@@ -202,7 +198,7 @@ impl HttpHandler for CelilyHandler {
     }
 }
 
-/// Whether `rule` is an HTTP rule allowing this request.
+/// Whether `rule` allows this request.
 fn rule_matches(
     rule: &NetworkRule,
     scheme: HttpScheme,
@@ -218,10 +214,7 @@ fn rule_matches(
         path_prefixes,
         methods,
         ..
-    } = rule
-    else {
-        return false;
-    };
+    } = rule;
     let path_allowed = match path_prefixes.as_deref() {
         None => true,
         Some(prefixes) => {
@@ -422,9 +415,8 @@ mod tests {
     #[tokio::test]
     async fn rules_match_their_ports_only() {
         let mut alt = scheme_rule(HttpScheme::Https, "alt.example.com");
-        if let NetworkRule::Http { ports, .. } = &mut alt {
-            *ports = vec![8443];
-        }
+        let NetworkRule::Http { ports, .. } = &mut alt;
+        *ports = vec![8443];
         let rules = vec![scheme_rule(HttpScheme::Https, "api.example.com"), alt];
         let mut h = test_handler(rules, HashMap::new());
         for uri in [

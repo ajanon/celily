@@ -207,22 +207,11 @@ pub trait NetworkBackend: Send + Sync {
     ) -> Result<(Box<dyn BridgeGuard>, BridgeSubnet), Self::Error>;
 }
 
-/// A single TCP allow rule for the bridge egress ACL.
-#[derive(Debug, Clone)]
-pub struct TcpAllow {
-    /// Destination IP address.
-    pub host: std::net::IpAddr,
-    /// Destination TCP ports.
-    pub ports: Vec<u16>,
-}
-
 /// Parameters for creating an isolated network bridge.
 #[derive(Debug, Clone)]
 pub struct CreateBridgeParams {
     /// Whether to keep the bridge after the process exits.
     pub keep: bool,
-    /// TCP allow rules for the bridge egress ACL.
-    pub allow_tcp: Vec<TcpAllow>,
 }
 
 #[cfg(test)]

@@ -3,8 +3,7 @@
 //! A query is forwarded upstream only when its name is the host of an
 //! HTTP allow rule: exact match, whole labels, ASCII case-insensitive.
 //! Every other query gets NXDOMAIN without reaching the upstream
-//! resolver. Path prefixes, methods and quotas are HTTP-only. TCP rules
-//! name IP addresses, so they allow no names.
+//! resolver. Path prefixes, methods and quotas are HTTP-only.
 //!
 //! Without this filter, a process in the instance could still send data
 //! out through the names it looks up, to an authoritative server it
@@ -33,9 +32,7 @@ impl CelilyDnsHandler {
         let allowed = rules
             .iter()
             .filter_map(|rule| {
-                let NetworkRule::Http { host, .. } = rule else {
-                    return None;
-                };
+                let NetworkRule::Http { host, .. } = rule;
                 host.parse()
                     .inspect_err(|e| warn!(%host, error = %e, "not a DNS name, never resolvable"))
                     .ok()
@@ -114,15 +111,5 @@ mod tests {
         // Two labels, the first one containing a dot: not api.example.com.
         let name = DnsName::from_labels(["api.example", "com"]).unwrap();
         assert_eq!(h.handle_query(&name, A).await, DnsDecision::NxDomain);
-    }
-
-    #[tokio::test]
-    async fn tcp_rules_allow_no_names() {
-        let tcp = NetworkRule::Tcp {
-            host: "10.0.0.5".parse().unwrap(),
-            ports: vec![22],
-        };
-        let h = CelilyDnsHandler::new(&[tcp]);
-        assert_eq!(decide(&h, "10.0.0.5").await, DnsDecision::NxDomain);
     }
 }

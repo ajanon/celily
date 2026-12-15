@@ -13,7 +13,7 @@ use super::{
     LaunchConfig,
     Running,
 };
-use crate::backend::{Device, InstanceBackend, InstanceConfig, NetworkBackend};
+use crate::backend::{CreateBridgeParams, Device, InstanceBackend, InstanceConfig, NetworkBackend};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
 use crate::mount::Mount;
@@ -177,10 +177,9 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
             self.config.keep,
         );
 
-        let cbp = self
-            .config
-            .network
-            .to_create_bridge_params(self.config.keep);
+        let cbp = CreateBridgeParams {
+            keep: self.config.keep,
+        };
         let (isolation, ca_cert) = NetworkIsolation::setup(
             self.network_backend.as_ref(),
             &self.config.bridge_name,

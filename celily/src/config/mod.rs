@@ -505,7 +505,6 @@ quota = { max_requests = 0, window = "1h" }
             "[worktree]\nusername = \"me\"",
             "[network]\nallowed = []",
             "[[network.allow]]\ntype = \"http\"\nhost = \"a\"\nmethod = [\"POST\"]",
-            "[[network.allow]]\ntype = \"tcp\"\nhost = \"10.0.0.1\"\nports = [1]\nport = 2",
             "[[network.allow]]\ntype = \"http\"\nhost = \"a\"\nquota = { max_requests = 1, window \
              = \"1h\", burst = 2 }",
             "[[network.allow]]\ntype = \"http\"\nhost = \"a\"\nauth = { secret = \"s\", header = \

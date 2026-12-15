@@ -508,10 +508,9 @@ per-instance LXD/Incus bridge with an egress ACL and per-instance proxies,
 running inside the *celily* process, that enforce the allowlist.
 
 - A dedicated bridge is created for the instance with an egress ACL
-	that blocks all traffic except TCP connections to the destinations
-	of TCP rules. LXD and Incus still let DNS (port 53) reach the host
-	from the bridge; the bridge's dnsmasq serves DHCP only, with its DNS
-	turned off.
+	that blocks all traffic. LXD and Incus still let DNS (port 53)
+	reach the host from the bridge; the bridge's dnsmasq serves DHCP
+	only, with its DNS turned off.
 - An HTTP forward proxy and a DNS filter run inside the *celily*
 	process on the host. Neither has a network address: *celily-relay*,
 	run as root in the container, listens on its loopback and passes
@@ -532,13 +531,11 @@ running inside the *celily* process, that enforce the allowlist.
 	TLS-terminated connections through the proxy are trusted.
 
 If the agent ignores the proxy environment variables and attempts
-a direct connection, the bridge ACL rejects it: only the destinations
-of TCP rules are reachable. The proxy is the only working path to
-HTTP/HTTPS.
+a direct connection, the bridge ACL rejects it. The proxy is the only
+working path to HTTP/HTTPS.
 
 A CONNECT tunnel through the proxy must carry TLS or HTTP: any other
-tunnel (SSH, for example) is closed, whatever its target. Use a TCP
-rule for other protocols.
+tunnel (SSH, for example) is closed, whatever its target.
 
 DNS is always filtered: only the hosts of HTTP(S) rules resolve (path
 prefixes and methods do not apply); every other name gets NXDOMAIN
@@ -559,9 +556,8 @@ allow rule.
 
 ## [[network.allow]]
 
-Array of allowed hosts/paths (HTTP) or IP/port pairs (TCP).
-Any request not matching an allow rule is blocked (HTTP 403 for
-HTTP traffic, nftables reject for TCP traffic).
+Array of allowed hosts and paths.
+Any request not matching an allow rule is blocked with HTTP 403.
 Rules are matched in config-file order; first match wins. For
 overlapping _path_prefixes_ values on the same host, put
 more-specific rules first.
@@ -570,7 +566,6 @@ more-specific rules first.
 	Rule type. Supported values:
 	- *"https"* -- HTTPS host rules (see below). Enforced by the per-instance proxy.
 	- *"http"* -- Plain HTTP host rules, same keys. Enforced by the per-instance proxy.
-	- *"tcp"* -- Raw TCP destination rules (see TCP RULES below). Enforced by the bridge egress ACL (nftables).
 
 *HTTP rules* (type = "https" or "http")
 
@@ -675,26 +670,7 @@ host = "api.openai.com"
 quota = { max_requests = 1000, window = "1h" }
 ```
 
-*TCP rules* (type = "tcp")
-
-TCP rules allow raw TCP connections to specific IP addresses and ports.
-Traffic bypasses the HTTP proxy entirely -- enforcement is at the
-bridge egress ACL (nftables).
-
-*host* = _string_ (required)
-	Destination IP address (IPv4 or IPv6). Hostnames are not supported
-	\-- the value is passed verbatim to nftables and must be a valid IP.
-
-*ports* = _[integer]_ (required)
-	Destination TCP ports. Must be non-empty. Each value is a single
-	port number; port ranges are not supported. All ports for a given
-	host are combined into a single ACL rule.
-
-*Known limitations:*
-	- IP addresses only (no DNS/hostname resolution).
-	- No port-range syntax (list individual ports).
-
-Example:
+A whole section:
 ```
 [network]
 
@@ -719,11 +695,6 @@ host = "docs.github.com"
 type = "http"
 host = "cache.example.internal"
 ports = [8080]
-
-[[network.allow]]
-type = "tcp"
-host = "10.0.0.5"
-ports = [22, 8443]
 ```
 
 # [env] SECTION
