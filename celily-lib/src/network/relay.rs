@@ -1,7 +1,7 @@
-//! The DNS relay's process. `celily-relay` runs in the instance, listening
-//! on the guest's loopback, and passes the queries it receives to celily's
-//! DNS filter over a mounted unix socket. celily runs it through `lxc exec`
-//! and holds its stdin open: the relay ends with it.
+//! The processes of celily's relays. `celily-relay` runs in the instance,
+//! listening on the guest's loopback, and passes what it receives to celily
+//! over a mounted unix socket. celily runs it through `lxc exec` and holds
+//! its stdin open: the relay ends with it.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -24,98 +24,116 @@ const READY: &[u8] = b"listening on ";
 /// far shorter; a longer one is logged in pieces.
 const MAX_LINE: u64 = 1024;
 
-/// Errors that can occur when starting the DNS relay.
+/// What a relay serves in the instance.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Service {
+    /// Name resolution. The relay is connected to the DNS filter once it
+    /// listens.
+    Dns,
+}
+
+impl Service {
+    /// The relay's name, in errors and logs.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Dns => "DNS relay",
+        }
+    }
+
+    /// What the instance loses when the relay stops.
+    fn loss(self) -> &'static str {
+        match self {
+            Self::Dns => "names no longer resolve in the instance",
+        }
+    }
+}
+
+/// Errors that can occur when starting a relay.
 #[derive(Debug, thiserror::Error)]
 pub enum RelayError {
     /// An I/O error with context describing the operation that failed.
     #[error("{context}: {source}")]
-    Io {
-        context: &'static str,
-        source: io::Error,
-    },
+    Io { context: String, source: io::Error },
 
     /// The relay did not say it listens in time.
-    #[error("the DNS relay did not listen within {} s", READY_TIMEOUT.as_secs())]
-    Timeout,
+    #[error("the {relay} did not listen within {} s", READY_TIMEOUT.as_secs())]
+    Timeout { relay: &'static str },
 
     /// The relay ended before it listened. Its stderr is in the log.
-    #[error("the DNS relay stopped before listening ({0})")]
-    Exited(ExitStatus),
+    #[error("the {relay} stopped before listening ({status})")]
+    Exited {
+        relay: &'static str,
+        status: ExitStatus,
+    },
 }
 
 impl RelayError {
-    fn io(context: &'static str, source: io::Error) -> Self {
+    fn io(context: String, source: io::Error) -> Self {
         Self::Io { context, source }
     }
 }
 
-/// RAII guard for the DNS relay of one instance.
+/// RAII guard for a relay of one instance.
 ///
 /// Dropping it kills the process celily runs it with (`lxc exec`), without
 /// logging its end: drop it before the instance is deleted.
-pub struct DnsRelay {
+pub struct Relay {
     task: JoinHandle<()>,
 }
 
-impl DnsRelay {
-    /// Run `command`, the relay in the instance, until it says it listens
-    /// (connected to the DNS filter by then).
+impl Relay {
+    /// Run `command`, the `service` relay in the instance, until it says it
+    /// listens.
     ///
     /// Past that point nothing is an error: the relay's stderr goes to the
-    /// log, and so does its end, after which names no longer resolve in the
-    /// instance. It is not restarted: a relay that failed once would likely
-    /// fail again.
-    pub(crate) async fn start(mut command: Command) -> Result<Self, RelayError> {
+    /// log, and so does its end, after which the instance loses `service`.
+    /// It is not restarted: a relay that failed once would likely fail again.
+    pub(crate) async fn start(service: Service, mut command: Command) -> Result<Self, RelayError> {
+        let relay = service.name();
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| RelayError::io("failed to start the DNS relay", e))?;
+            .map_err(|e| RelayError::io(format!("failed to start the {relay}"), e))?;
         let (Some(stdin), Some(stderr)) = (child.stdin.take(), child.stderr.take()) else {
             unreachable!("both were piped");
         };
         let mut stderr = BufReader::new(stderr);
 
         // The child is killed on drop: when this returns an error too.
-        let listening = tokio::time::timeout(READY_TIMEOUT, listening(&mut stderr))
+        let listening = tokio::time::timeout(READY_TIMEOUT, listening(service, &mut stderr))
             .await
-            .map_err(|_| RelayError::Timeout)?
-            .map_err(|e| RelayError::io("failed to read the DNS relay's stderr", e))?;
+            .map_err(|_| RelayError::Timeout { relay })?
+            .map_err(|e| RelayError::io(format!("failed to read the {relay}'s stderr"), e))?;
         let Some(address) = listening else {
             let status = child
                 .wait()
                 .await
-                .map_err(|e| RelayError::io("failed to wait for the DNS relay", e))?;
-            return Err(RelayError::Exited(status));
+                .map_err(|e| RelayError::io(format!("failed to wait for the {relay}"), e))?;
+            return Err(RelayError::Exited { relay, status });
         };
-        info!(?address, "the DNS relay listens in the instance");
+        info!(?address, "the {relay} listens in the instance");
 
         let task = tokio::spawn(async move {
             // Never written: the relay runs as long as it is open.
             let _stdin = stdin;
             // Until it ends: the relay would block on a full pipe.
             while let Ok(Some(line)) = next_line(&mut stderr).await {
-                log_line(&line);
+                log_line(service, &line);
             }
+            let loss = service.loss();
             match child.wait().await {
-                Ok(status) => warn!(
-                    %status,
-                    "the DNS relay stopped: names no longer resolve in the instance",
-                ),
-                Err(error) => warn!(
-                    %error,
-                    "the DNS relay stopped, status unknown: names no longer resolve in the \
-                     instance",
-                ),
+                Ok(status) => warn!(%status, "the {relay} stopped: {loss}"),
+                Err(error) => warn!(%error, "the {relay} stopped, status unknown: {loss}"),
             }
         });
         Ok(Self { task })
     }
 }
 
-impl Drop for DnsRelay {
+impl Drop for Relay {
     fn drop(&mut self) {
         // The task is never polled again: no log of the relay's end.
         self.task.abort();
@@ -124,12 +142,15 @@ impl Drop for DnsRelay {
 
 /// The address in the relay's line saying it listens, or `None` if stderr
 /// ends first. Every line before it goes to the log.
-async fn listening<R: AsyncBufRead + Unpin>(stderr: &mut R) -> io::Result<Option<String>> {
+async fn listening<R: AsyncBufRead + Unpin>(
+    service: Service,
+    stderr: &mut R,
+) -> io::Result<Option<String>> {
     while let Some(line) = next_line(stderr).await? {
         if let Some(address) = line.strip_prefix(READY) {
             return Ok(Some(String::from_utf8_lossy(address).into_owned()));
         }
-        log_line(&line);
+        log_line(service, &line);
     }
     Ok(None)
 }
@@ -150,8 +171,8 @@ async fn next_line<R: AsyncBufRead + Unpin>(stderr: &mut R) -> io::Result<Option
 
 /// Log a line of the relay's stderr. Written in the instance: debug-escaped,
 /// so it cannot pass for a line of celily's own.
-fn log_line(line: &[u8]) {
-    warn!(line = ?String::from_utf8_lossy(line), "DNS relay");
+fn log_line(service: Service, line: &[u8]) {
+    warn!(line = ?String::from_utf8_lossy(line), "{}", service.name());
 }
 
 #[cfg(test)]
@@ -170,7 +191,7 @@ mod tests {
         let script =
             "echo 'celily-relay: noise' >&2; echo 'listening on 127.0.0.1:53' >&2; exec cat";
 
-        let relay = DnsRelay::start(sh(script)).await.unwrap();
+        let relay = Relay::start(Service::Dns, sh(script)).await.unwrap();
 
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!relay.task.is_finished(), "the relay's stdin was closed");
@@ -180,7 +201,7 @@ mod tests {
     async fn the_relay_is_waited_for_once_it_stops() {
         let script = "echo 'listening on 127.0.0.1:53' >&2; echo 'celily-relay: gone' >&2";
 
-        let mut relay = DnsRelay::start(sh(script)).await.unwrap();
+        let mut relay = Relay::start(Service::Dns, sh(script)).await.unwrap();
 
         tokio::time::timeout(Duration::from_secs(5), &mut relay.task)
             .await
@@ -192,9 +213,9 @@ mod tests {
     async fn a_relay_that_stops_before_listening_is_an_error() {
         let script = "echo 'celily-relay: Address already in use' >&2; exit 3";
 
-        let result = DnsRelay::start(sh(script)).await;
+        let result = Relay::start(Service::Dns, sh(script)).await;
 
-        let Err(RelayError::Exited(status)) = result else {
+        let Err(RelayError::Exited { status, .. }) = result else {
             panic!("expected an exit before listening");
         };
         assert_eq!(status.code(), Some(3));

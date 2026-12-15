@@ -11,7 +11,8 @@ use std::net::IpAddr;
 pub use params::NetworkParams;
 pub(crate) use proxelar::DNS_SOCKET;
 pub use proxelar::{ProxelarError, ProxelarGuard};
-pub use relay::{DnsRelay, RelayError};
+pub(crate) use relay::Service;
+pub use relay::{Relay, RelayError};
 pub use rule::{AuthConfig, HttpScheme, NetworkRule, QuotaConfig};
 
 use crate::backend::{BridgeGuard, CreateBridgeParams, NetworkBackend};
@@ -32,7 +33,7 @@ pub enum NetworkError {
     #[error(transparent)]
     Secret(#[from] SecretError),
 
-    /// The DNS relay in the instance failed to start.
+    /// A relay in the instance failed to start.
     #[error(transparent)]
     Relay(#[from] RelayError),
 }
