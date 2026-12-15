@@ -13,7 +13,7 @@ use super::{
     LaunchConfig,
     Running,
 };
-use crate::backend::{Device, InstanceBackend, InstanceConfig, NetworkBackend};
+use crate::backend::{Device, InstanceBackend, InstanceConfig};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
 use crate::mount::Mount;
@@ -34,12 +34,11 @@ pub struct Prepared;
 // ---------------------------------------------------------------------------
 
 #[bon::bon]
-impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
+impl<IB: InstanceBackend> Instance<IB, Prepared> {
     #[builder(finish_fn = build)]
     #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
     pub fn prepare(
         instance_backend: Arc<IB>,
-        network_backend: Arc<NB>,
         image: String,
         name: Option<String>,
         #[builder(default)] kind: InstanceKind,
@@ -94,7 +93,6 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
 
         Self {
             instance_backend,
-            network_backend,
             secret_provider,
             config,
             state: Prepared,
@@ -106,7 +104,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
 // Prepared -> Initialized
 // ---------------------------------------------------------------------------
 
-impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
+impl<IB: InstanceBackend> Instance<IB, Prepared> {
     /// Mounts, then caller-built devices. File mounts are skipped on VMs;
     /// names keep their index, so a skip leaves a gap.
     fn assemble_devices(&self) -> Vec<(String, Device)> {
@@ -136,7 +134,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
         devices
     }
 
-    pub async fn init(self) -> Result<Instance<IB, NB, Initialized<IB>>, InstanceError<IB::Error>> {
+    pub async fn init(self) -> Result<Instance<IB, Initialized<IB>>, InstanceError<IB::Error>> {
         if self.config.kind == InstanceKind::Vm {
             return Err(InstanceError::VmUnsupported);
         }
@@ -176,7 +174,6 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
 
         Ok(Instance {
             instance_backend: self.instance_backend,
-            network_backend: self.network_backend,
             secret_provider: self.secret_provider,
             config: self.config,
             state: Initialized {
@@ -187,7 +184,7 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
         })
     }
 
-    pub async fn launch(self) -> Result<Instance<IB, NB, Running<IB>>, InstanceError<IB::Error>> {
+    pub async fn launch(self) -> Result<Instance<IB, Running<IB>>, InstanceError<IB::Error>> {
         self.init().await?.start().await
     }
 }
@@ -203,19 +200,15 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::backend::mock::{MockInstanceBackend, MockNetworkBackend};
+    use crate::backend::mock::MockInstanceBackend;
     use crate::distro::DistroKind;
     use crate::limits::Limits;
     use crate::mount::AccessMode;
     use crate::network::params::NetworkParams;
 
-    fn instance(
-        kind: InstanceKind,
-        mounts: Vec<Mount>,
-    ) -> Instance<MockInstanceBackend, MockNetworkBackend, Prepared> {
+    fn instance(kind: InstanceKind, mounts: Vec<Mount>) -> Instance<MockInstanceBackend, Prepared> {
         Instance {
             instance_backend: Arc::new(MockInstanceBackend::new()),
-            network_backend: Arc::new(MockNetworkBackend::new()),
             secret_provider: None,
             config: LaunchConfig {
                 image: "celily".into(),

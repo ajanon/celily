@@ -7,7 +7,7 @@ use tokio::process::Command;
 use tracing::{debug, info};
 
 use super::{Instance, InstanceError, InstanceGuard, Running};
-use crate::backend::{Device, InstanceBackend, NetworkBackend};
+use crate::backend::{Device, InstanceBackend};
 use crate::mount::AccessMode;
 use crate::network::{
     DNS_SOCKET,
@@ -62,12 +62,12 @@ pub struct Initialized<IB: InstanceBackend> {
 // Initialized -> Running
 // ---------------------------------------------------------------------------
 
-impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> {
+impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
     pub fn name(&self) -> &str {
         &self.config.name
     }
 
-    pub async fn start(self) -> Result<Instance<IB, NB, Running<IB>>, InstanceError<IB::Error>> {
+    pub async fn start(self) -> Result<Instance<IB, Running<IB>>, InstanceError<IB::Error>> {
         self.instance_backend
             .start(&self.config.name)
             .await
@@ -171,7 +171,6 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
 
         Ok(Instance {
             instance_backend: self.instance_backend,
-            network_backend: self.network_backend,
             secret_provider: self.secret_provider,
             config: self.config,
             state: Running {

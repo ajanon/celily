@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::initialized::HTTP_RELAY_ADDRESS;
 use super::{Instance, InstanceError, InstanceGuard};
-use crate::backend::{ExecStdio, InstanceBackend, NetworkBackend};
+use crate::backend::{ExecStdio, InstanceBackend};
 use crate::network::{NetworkIsolation, Relay};
 
 // ---------------------------------------------------------------------------
@@ -28,7 +28,7 @@ pub struct Running<IB: InstanceBackend> {
 // Running -- exec
 // ---------------------------------------------------------------------------
 
-impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Running<IB>> {
+impl<IB: InstanceBackend> Instance<IB, Running<IB>> {
     pub fn name(&self) -> &str {
         &self.config.name
     }

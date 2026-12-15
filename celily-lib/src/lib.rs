@@ -8,7 +8,7 @@ pub mod network;
 pub mod secrets;
 pub mod util;
 
-pub use backend::{Device, ExecStdio, InstanceBackend, NetworkBackend};
+pub use backend::{Device, ExecStdio, InstanceBackend};
 pub use command::{AsyncCommandExt, CommandError, CommandExt};
 pub use distro::DistroKind;
 pub use instance::{

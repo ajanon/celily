@@ -129,11 +129,8 @@ async fn run() -> anyhow::Result<i32> {
         .clone()
         .unwrap_or_else(|| "default".to_string());
 
-    let lxc = Arc::new(lxc);
-
     let prepared = Instance::prepare()
-        .instance_backend(lxc.clone())
-        .network_backend(lxc.clone())
+        .instance_backend(Arc::new(lxc))
         .image(ctx.image.clone())
         .name(ctx.name.clone())
         .kind(ctx.kind)

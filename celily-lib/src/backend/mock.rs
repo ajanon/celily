@@ -141,17 +141,3 @@ impl super::InstanceBackend for MockInstanceBackend {
         Ok(())
     }
 }
-
-// ---------------------------------------------------------------------------
-// Mock network backend
-// ---------------------------------------------------------------------------
-
-pub struct MockNetworkBackend;
-
-impl MockNetworkBackend {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl super::NetworkBackend for MockNetworkBackend {}
