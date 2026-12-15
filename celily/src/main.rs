@@ -47,7 +47,7 @@ async fn run() -> anyhow::Result<i32> {
     let args = Args::parse();
 
     // Before anything exists: without it, nothing resolves in the instance.
-    let dns_relay = open_dns_relay()?;
+    let relay = open_relay()?;
 
     let cwd = env::current_dir().context("failed to get current directory")?;
 
@@ -146,7 +146,7 @@ async fn run() -> anyhow::Result<i32> {
         .distro(distro_kind)
         .limits(limits)
         .network(network)
-        .dns_relay(dns_relay)
+        .relay(relay)
         .mounts(ctx.mounts.clone())
         .maybe_secret_provider(secret_provider)
         .container_uid(ctx.container_uid)
@@ -268,17 +268,17 @@ async fn run() -> anyhow::Result<i32> {
     Ok(code)
 }
 
-/// The `celily-relay` binary, run in the instance for DNS: the one next to
-/// celily's own (symlinks resolved), as cargo builds them. Opened, not read:
-/// its bytes are only needed while the instance starts, to push it.
+/// The `celily-relay` binary, run in the instance: the one next to celily's
+/// own (symlinks resolved), as cargo builds them. Opened, not read: its bytes
+/// are only needed while the instance starts, to push it.
 ///
 /// Ceiling: a package has to install both in one directory. Upgrade path, if
 /// one wants e.g. `/usr/lib/celily/`: a build-time path, this as fallback.
-fn open_dns_relay() -> anyhow::Result<File> {
+fn open_relay() -> anyhow::Result<File> {
     let path = env::current_exe()
         .context("failed to locate the celily binary")?
         .with_file_name("celily-relay");
-    File::open(&path).with_context(|| format!("failed to open the DNS relay {}", path.display()))
+    File::open(&path).with_context(|| format!("failed to open {}", path.display()))
 }
 
 #[tokio::main]

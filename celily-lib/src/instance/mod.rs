@@ -130,7 +130,7 @@ pub(crate) struct LaunchConfig {
     pub(crate) limits: Limits,
     pub(crate) network: NetworkParams,
     /// The `celily-relay` binary, run in the instance. Read only to push it.
-    pub(crate) dns_relay: File,
+    pub(crate) relay: File,
 }
 
 // ---------------------------------------------------------------------------

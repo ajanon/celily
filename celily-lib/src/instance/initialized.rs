@@ -15,9 +15,9 @@ use crate::network::{DNS_SOCKET, NetworkError, NetworkIsolation, Relay, RelayErr
 const SOCKETS_DIR: &str = "/run/celily/sockets";
 const SOCKETS_DEVICE: &str = "celily-sockets";
 
-/// Where the DNS relay is pushed in the instance: gone with a reboot, like
-/// the relay process.
-const DNS_RELAY_PATH: &str = "/run/celily/celily-relay";
+/// Where `celily-relay` is pushed in the instance: gone with a reboot, like
+/// the relay processes.
+const RELAY_PATH: &str = "/run/celily/celily-relay";
 
 /// Where the relay listens. Root only (port 53), and off the addresses of
 /// systemd-resolved's own stub (127.0.0.53 and 127.0.0.54).
@@ -120,7 +120,9 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         info!(instance = %self.config.name, "CA cert pushed, trust store rebuilt");
 
         self.mount_sockets().await?;
-        let dns_relay = self.start_dns_relay().await?;
+        self.push_relay().await?;
+        let dns_relay = self.start_relay(Service::Dns).await?;
+        self.resolve_through_relay().await?;
 
         {
             let mut parents = BTreeSet::new();
@@ -190,33 +192,36 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
             .map_err(|e| InstanceError::backend("failed to mount celily's sockets", e))
     }
 
-    /// Push the DNS relay, run it as root, and point systemd-resolved at
-    /// it once it listens.
-    async fn start_dns_relay(&self) -> Result<Relay, InstanceError<IB::Error>> {
-        let name = &self.config.name;
+    /// Push `celily-relay` into the instance.
+    async fn push_relay(&self) -> Result<(), InstanceError<IB::Error>> {
+        // Megabytes the session has no use for: dropped on return.
         let mut relay = Vec::new();
-        (&self.config.dns_relay)
+        (&self.config.relay)
             .read_to_end(&mut relay)
             .map_err(|source| {
                 NetworkError::from(RelayError::Io {
-                    context: "failed to read the DNS relay binary".into(),
+                    context: "failed to read celily-relay".into(),
                     source,
                 })
             })?;
         self.instance_backend
-            .write_file(name, &relay, DNS_RELAY_PATH, "0755", 0, 0)
+            .write_file(&self.config.name, &relay, RELAY_PATH, "0755", 0, 0)
             .await
-            .map_err(|e| InstanceError::backend("failed to push the DNS relay", e))?;
-        // Megabytes the session has no use for.
-        drop(relay);
+            .map_err(|e| InstanceError::backend("failed to push celily-relay", e))
+    }
 
+    /// Run the relay of `service` as root, until it listens.
+    async fn start_relay(&self, service: Service) -> Result<Relay, InstanceError<IB::Error>> {
+        let (command, address, socket) = match service {
+            Service::Dns => ("dns", DNS_RELAY_ADDRESS, DNS_SOCKET),
+        };
         let argv = self.instance_backend.exec_argv(
-            name,
+            &self.config.name,
             &[
-                DNS_RELAY_PATH.into(),
-                "dns".into(),
-                DNS_RELAY_ADDRESS.into(),
-                format!("unix:{SOCKETS_DIR}/{DNS_SOCKET}"),
+                RELAY_PATH.into(),
+                command.into(),
+                address.into(),
+                format!("unix:{SOCKETS_DIR}/{socket}"),
             ],
             &[],
             Path::new("/"),
@@ -225,10 +230,14 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
         );
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]);
-        let dns_relay = Relay::start(Service::Dns, command)
+        Ok(Relay::start(service, command)
             .await
-            .map_err(NetworkError::from)?;
+            .map_err(NetworkError::from)?)
+    }
 
+    /// Point systemd-resolved at the DNS relay.
+    async fn resolve_through_relay(&self) -> Result<(), InstanceError<IB::Error>> {
+        let name = &self.config.name;
         // systemd-resolved runs as its own user: `lxc file push
         // --create-dirs` would make the directory 0750 root on LXD.
         self.instance_backend
@@ -251,7 +260,6 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Initialized<IB>> 
             .await
             .map_err(|e| InstanceError::backend("failed to restart systemd-resolved", e))?;
         info!(instance = %name, "DNS goes through the relay");
-
-        Ok(dns_relay)
+        Ok(())
     }
 }
