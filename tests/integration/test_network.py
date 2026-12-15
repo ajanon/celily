@@ -157,3 +157,14 @@ done
     assert result.stdout.splitlines() == [
         f"{host} {CURL_COULDNT_CONNECT}" for host in LOOPBACK
     ]
+
+
+def test_loopback_is_the_only_interface(celily):
+    """Nothing leaves the instance but through celily's sockets: there is
+    no network interface to send through."""
+    # The interfaces of the network namespace sysfs was mounted in: the
+    # instance's.
+    result = celily.run("--", "ls", "/sys/class/net")
+
+    assert result.returncode == 0
+    assert result.stdout.split() == ["lo"]
