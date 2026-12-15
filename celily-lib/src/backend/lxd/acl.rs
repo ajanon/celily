@@ -155,27 +155,14 @@ pub(crate) fn rule_to_cli_args(rule: &NetworkAclRule) -> Vec<String> {
 // Rule construction from high-level params
 // ---------------------------------------------------------------------------
 
-/// Build the list of egress ACL rules from high-level bridge parameters.
+/// Build the list of egress ACL rules from high-level bridge parameters:
+/// one TCP allow rule per entry in `allow_tcp`.
 ///
-/// Returns:
-/// - A TCP allow rule to the gateway on the proxy port (HTTP proxy).
-/// - One TCP allow rule per entry in `allow_tcp`.
-///
-/// No DNS: the instance's DNS relay reaches celily over a unix socket.
+/// Nothing to celily: the instance's relays reach it over unix sockets.
 pub(crate) fn build_rules_from_params(
     params: &crate::backend::CreateBridgeParams,
-    gateway_ip: &str,
 ) -> Vec<NetworkAclRule> {
-    // Allow TCP to the gateway on the proxy port (HTTP proxy).
-    let mut rules = vec![NetworkAclRule {
-        direction: Direction::Egress,
-        action: Action::Allow,
-        protocol: Some(Protocol::Tcp),
-        source: None,
-        destination: Some(gateway_ip.to_string()),
-        source_port: None,
-        destination_port: Some(params.proxy_port.to_string()),
-    }];
+    let mut rules = Vec::new();
 
     // User-specified TCP allow rules.
     for tcp in &params.allow_tcp {
