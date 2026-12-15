@@ -14,7 +14,7 @@ pub use running::Running;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::backend::{Device, InstanceBackend, NetworkBackend};
+use crate::backend::{Device, InstanceBackend};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
 use crate::mount::Mount;
@@ -136,9 +136,8 @@ pub(crate) struct LaunchConfig {
 // Instance
 // ---------------------------------------------------------------------------
 
-pub struct Instance<IB: InstanceBackend, NB: NetworkBackend, S = Prepared> {
+pub struct Instance<IB: InstanceBackend, S = Prepared> {
     pub(crate) instance_backend: Arc<IB>,
-    pub(crate) network_backend: Arc<NB>,
     pub(crate) secret_provider: Option<Box<dyn SecretProvider<Error = SecretError>>>,
     pub(crate) config: LaunchConfig,
     pub(crate) state: S,

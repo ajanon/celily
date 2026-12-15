@@ -1,7 +1,6 @@
 pub mod instance;
 mod payload;
 
-use crate::backend::NetworkBackend;
 use crate::command::{AsyncCommandExt, CommandError};
 
 /// LXC-family backend -- spawns the `lxc` or `incus` CLI for all operations.
@@ -135,5 +134,3 @@ impl LxcBackend {
         cmd
     }
 }
-
-impl NetworkBackend for LxcBackend {}

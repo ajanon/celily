@@ -48,7 +48,7 @@ points:
 - `celily-lib/src/lib.rs` -- public API surface and re-exports
 - `celily/src/main.rs` -- binary entry point, ties everything together
 - `celily/src/config/mod.rs` -- Config struct, loading, merging, profiles
-- `celily-lib/src/backend/mod.rs` -- InstanceBackend / NetworkBackend traits
+- `celily-lib/src/backend/mod.rs` -- InstanceBackend trait
 - `celily-lib/src/instance/mod.rs` -- Instance type-state machine
 - `man/celily.1.scd` and `man/celily-config.5.scd` -- user-facing documentation
   (scdoc sources)
@@ -61,13 +61,13 @@ points:
 `anyhow::Result` -- the library's external-facing API returns `anyhow`. Binaries
 also use `anyhow` and convert guard-level errors via `?`.
 
-**Backend abstraction**: `InstanceBackend` and `NetworkBackend` traits (in
-`celily-lib/src/backend/mod.rs`) abstract over LXD and Incus. `LxcBackend`
-implements both traits -- construct it with `LxcBackend::lxd()` or
-`LxcBackend::incus()`, then set `.project` and `.pool` from config before use.
-The backend traits are generic parameters on `Instance<IB, NB, S>`, so changing
-backends is a compile-time switch. When adding backend functionality, add it to
-the trait first, then implement it for `LxcBackend`.
+**Backend abstraction**: the `InstanceBackend` trait (in
+`celily-lib/src/backend/mod.rs`) abstracts over LXD and Incus. `LxcBackend`
+implements it -- construct it with `LxcBackend::lxd()` or `LxcBackend::incus()`,
+then set `.project` and `.pool` from config before use. The backend is a generic
+parameter on `Instance<IB, S>`, so changing backends is a compile-time switch.
+When adding backend functionality, add it to the trait first, then implement it
+for `LxcBackend`.
 
 **Instance lifecycle**: `Instance::prepare().....build()` assembles
 configuration (no LXD calls). Then `.init()?` creates the LXD instance

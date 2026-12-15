@@ -150,10 +150,3 @@ pub trait InstanceBackend: Send + Sync {
         gid: u32,
     ) -> Result<(), Self::Error>;
 }
-
-// ---------------------------------------------------------------------------
-// NetworkBackend
-// ---------------------------------------------------------------------------
-
-/// Nothing left to manage: the instance has no network interface.
-pub trait NetworkBackend: Send + Sync {}
