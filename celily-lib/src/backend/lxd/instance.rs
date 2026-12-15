@@ -181,14 +181,8 @@ impl crate::backend::InstanceBackend for LxcBackend {
             .run()
     }
 
-    async fn attach_to_bridge(
-        &self,
-        name: &str,
-        bridge_name: &str,
-        network_ingress: Option<&str>,
-        network_egress: Option<&str>,
-    ) -> Result<(), Self::Error> {
-        let mut args = vec![
+    async fn attach_to_bridge(&self, name: &str, bridge_name: &str) -> Result<(), Self::Error> {
+        let args = vec![
             "config".to_string(),
             "device".to_string(),
             "add".to_string(),
@@ -198,12 +192,6 @@ impl crate::backend::InstanceBackend for LxcBackend {
             "nictype=bridged".to_string(),
             format!("parent={bridge_name}"),
         ];
-        if let Some(ingress) = network_ingress {
-            args.push(format!("limits.ingress={ingress}"));
-        }
-        if let Some(egress) = network_egress {
-            args.push(format!("limits.egress={egress}"));
-        }
         self.lxc_project_command_async().args(&args).run().await
     }
 

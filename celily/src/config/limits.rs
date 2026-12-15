@@ -13,8 +13,4 @@ pub struct Limits {
     pub disk_priority: Option<u32>,
     /// Memory enforcement mode ("soft" or "hard"). Containers only.
     pub memory_enforce: Option<String>,
-    /// Incoming network bandwidth limit (bit/s, e.g. "100Mbit").
-    pub network_ingress: Option<String>,
-    /// Outgoing network bandwidth limit (bit/s, e.g. "50Mbit").
-    pub network_egress: Option<String>,
 }

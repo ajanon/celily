@@ -324,9 +324,8 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   secrets are not resolved and will error if referenced
 - `allowed_dirs` / `allowed_files` -- mandatory (at least one non-empty);
   exact-match allowlists for mount sources
-- `[limits]` -- cpu, memory, disk, processes, disk_priority, memory_enforce,
-  network_ingress, network_egress (container-only limits warn on VMs but are
-  passed through)
+- `[limits]` -- cpu, memory, disk, processes, disk_priority, memory_enforce
+  (container-only limits warn on VMs but are passed through)
 - `[network]` -- network isolation config (allow, dns_upstream); `allow` rules
   use a `type` discriminator (`"https"` or `"http"`). Rules match their own
   scheme and `ports` only (default: 443 or 80), and are enforced by the
