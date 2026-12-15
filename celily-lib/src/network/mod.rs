@@ -16,6 +16,14 @@ pub use rule::{AuthConfig, HttpScheme, NetworkRule, QuotaConfig};
 
 use crate::secrets::{SecretError, SecretProvider};
 
+/// Whether the instance gets DNS: the DNS filter and its socket on the host,
+/// the DNS relay and the systemd-resolved drop-in in the instance. Off while
+/// we see whether anything run in an instance needs it: clients behind the
+/// HTTP proxy send it the name to connect to, they do not resolve it. To turn
+/// it back on, revert the commit that turned it off (tests and docs
+/// included).
+pub(crate) const DNS: bool = false;
+
 /// Errors that can occur during network isolation setup.
 #[derive(Debug, thiserror::Error)]
 pub enum NetworkError {

@@ -197,14 +197,11 @@ when it cannot inject the MITM certificate into the image.
 This is a hard requirement; there is no way to disable
 network isolation.
 
-Names resolve through *systemd-resolved*(8): once the instance has
-booted, *celily* starts its DNS relay from _/run/celily_, points
-*systemd-resolved* at it with a drop-in in
-_/run/systemd/resolved.conf.d_, and restarts it. The image must run
-*systemd-resolved* and resolve through it (_/etc/resolv.conf_ pointing
-at its stub, or the _resolve_ NSS module), as the *images:archlinux*
-image does. Without *systemd-resolved*, *celily* fails at launch; with
-an image that does not resolve through it, no name resolves.
+Names do not resolve in the instance for now: *celily* runs no DNS
+relay there, and leaves the image's resolver as it is. Clients using
+the HTTP proxy send it the names they connect to: they do not need to
+resolve them. A *systemd-resolved* in the image says the network is
+down, and lookups fail at once.
 
 # RUNTIME SETTINGS
 
@@ -496,17 +493,15 @@ lxc exec --project celily INSTANCE -- \\
 
 Network isolation is mandatory. Every *celily* instance is created
 without any network interface, only its loopback. Its one way out is a
-pair of per-instance proxies, running inside the *celily* process, that
-enforce the allowlist.
+per-instance HTTP proxy, running inside the *celily* process, that
+enforces the allowlist.
 
-- An HTTP forward proxy and a DNS filter run inside the *celily*
-	process on the host. Neither has a network address: *celily-relay*,
-	run as root in the container, listens on its loopback and passes
-	what it gets to *celily* through unix sockets, in a read-only mount
-	at _/run/celily/sockets_. The container uses _127.0.0.1_ port 34975
-	as an explicit HTTP forward proxy, and resolves names through
-	_127.0.0.1_ port 53. Allowed DNS queries are resolved by
-	_dns\_upstream_.
+- An HTTP forward proxy runs inside the *celily* process on the host.
+	It has no network address: *celily-relay*, run as root in the
+	container, listens on its loopback and passes what it gets to
+	*celily* through a unix socket, in a read-only mount at
+	_/run/celily/sockets_. The container uses _127.0.0.1_ port 34975
+	as an explicit HTTP forward proxy.
 - *HTTP_PROXY*, *HTTPS_PROXY*, *NO_PROXY* (and their lowercase forms,
 	which curl reads), *NODE_USE_ENV_PROXY* and *NODE_USE_SYSTEM_CA*
 	environment variables are forcibly injected into the container at
@@ -525,17 +520,18 @@ proxy is the only working path to HTTP/HTTPS.
 A CONNECT tunnel through the proxy must carry TLS or HTTP: any other
 tunnel (SSH, for example) is closed, whatever its target.
 
-DNS is always filtered: only the hosts of HTTP(S) rules resolve (path
-prefixes and methods do not apply); every other name gets NXDOMAIN
-without reaching the upstream resolver.
+There is no DNS in the instance for now: no name resolves there,
+whatever the rules. The proxy resolves the hosts of allowed requests
+on the host.
 
-*Note:* DNS filtering uses exact hostname matching.
+*Note:* rules use exact hostname matching.
 Subdomains do not inherit rules from their parent domain.
 For example, allowing *example.com* does not match
 *api.example.com* -- each subdomain must have its own
 allow rule.
 
 *dns\_upstream* = _string_ (optional)
+	Ignored for now: there is no DNS in the instance.
 	The resolver allowed DNS queries are sent to, as _address:port_
 	(e.g. _"192.0.2.53:53"_, _"[2001:db8::53]:53"_): the port is
 	required. Queries go to it over TCP. When absent, the first

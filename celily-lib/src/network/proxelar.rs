@@ -4,11 +4,12 @@
 //! Both run as tasks on the caller's tokio runtime, serving unix sockets in a
 //! directory mounted into the instance, where relays pass them the guest's
 //! connections and queries. The HTTP proxy serves every connection to its
-//! socket, the DNS filter the first connection to its own. The CA is
-//! generated in a private directory under `$XDG_RUNTIME_DIR` before the
-//! proxy starts: its certificate goes into the instance, its key stays on
-//! the host. The sockets directory is in there too. [`ProxelarGuard`] stops
-//! both tasks and removes the private directory on drop.
+//! socket, the DNS filter (with `DNS` on) the first connection to its own.
+//! The CA is generated in a private directory under `$XDG_RUNTIME_DIR`
+//! before the proxy starts: its certificate goes into the instance, its key
+//! stays on the host. The sockets directory is in there too.
+//! [`ProxelarGuard`] stops both tasks and removes the private directory on
+//! drop.
 
 use std::collections::HashMap;
 use std::fs::Permissions;
@@ -24,6 +25,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
+use super::DNS;
 use super::dns_handler::CelilyDnsHandler;
 use super::handler::CelilyHandler;
 use super::rule::NetworkRule;
@@ -84,16 +86,17 @@ pub struct ProxelarGuard {
     /// The directory of sockets to mount into the instance, read-only.
     pub(crate) sockets_dir: PathBuf,
     http: JoinHandle<()>,
-    dns: JoinHandle<()>,
+    /// The DNS filter, with DNS on.
+    dns: Option<JoinHandle<()>>,
     _ca_dir: CleanupDir,
 }
 
 impl ProxelarGuard {
-    /// Start the HTTP proxy, enforcing `rules`, and the DNS filter with the
-    /// same `rules`. Allowed DNS queries go to `dns_upstream`, or to the
-    /// host's first nameserver without one.
+    /// Start the HTTP proxy, enforcing `rules`, and with DNS on, the DNS
+    /// filter with the same `rules`. Allowed DNS queries go to
+    /// `dns_upstream`, or to the host's first nameserver without one.
     ///
-    /// Returns with both sockets bound, and the PEM-encoded CA certificate
+    /// Returns with the sockets bound, and the PEM-encoded CA certificate
     /// the instance must trust. Connections wait in the backlog until the
     /// tasks accept them; a task that fails logs it.
     pub(crate) async fn start(
@@ -108,8 +111,9 @@ impl ProxelarGuard {
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         let dns_upstream = match dns_upstream {
-            Some(addr) => addr,
-            None => SocketAddr::new(host_nameserver()?, 53),
+            _ if !DNS => None,
+            Some(addr) => Some(addr),
+            None => Some(SocketAddr::new(host_nameserver()?, 53)),
         };
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(ProxelarError::MissingEnv {
             var: "XDG_RUNTIME_DIR",
@@ -139,10 +143,13 @@ impl ProxelarGuard {
             fs::set_permissions(&path, Permissions::from_mode(0o666))?;
             Ok(listener)
         };
-        let dns_listener = bind(DNS_SOCKET).map_err(context)?;
         let http_listener = bind(HTTP_SOCKET).map_err(context)?;
+        let dns = match dns_upstream {
+            Some(upstream) => Some((upstream, bind(DNS_SOCKET).map_err(context)?)),
+            None => None,
+        };
 
-        info!(dir = %ca_dir.display(), %dns_upstream, "starting proxelar");
+        info!(dir = %ca_dir.display(), ?dns_upstream, "starting proxelar");
 
         let http_proxy = Proxy::new(proxy_config(ProxyMode::Forward, &ca_dir));
         let http_handler = CelilyHandler::new(rules.clone(), auth_secrets);
@@ -153,11 +160,13 @@ impl ProxelarGuard {
                 warn!(%error, "the HTTP proxy failed: HTTP no longer works in the instance");
             }
         });
-        let dns_filter = DnsFilter::new(dns_upstream, &rules, ca_dir);
-        let dns = tokio::spawn(async move {
-            if let Err(error) = dns_filter.serve_first(dns_listener).await {
-                warn!(%error, "the DNS relay connection failed");
-            }
+        let dns = dns.map(|(upstream, listener)| {
+            let dns_filter = DnsFilter::new(upstream, &rules, ca_dir);
+            tokio::spawn(async move {
+                if let Err(error) = dns_filter.serve_first(listener).await {
+                    warn!(%error, "the DNS relay connection failed");
+                }
+            })
         });
 
         let guard = Self {
@@ -172,9 +181,11 @@ impl ProxelarGuard {
 
 impl Drop for ProxelarGuard {
     fn drop(&mut self) {
-        info!("stopping the proxelar HTTP proxy and DNS filter");
+        info!("stopping proxelar");
         self.http.abort();
-        self.dns.abort();
+        if let Some(dns) = &self.dns {
+            dns.abort();
+        }
     }
 }
 

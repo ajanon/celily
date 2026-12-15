@@ -389,7 +389,7 @@ is not on the host's filesystem.
 	Configuration fragments that profiles are made of.
 
 *celily-relay*
-	The DNS and HTTP relays run in every instance, read from the
+	The HTTP relay run in every instance, read from the
 	directory of the *celily* binary (symbolic links resolved).
 	Required. It runs in the guest: static, or linked against a C
 	library the guest has.
