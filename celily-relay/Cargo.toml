@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ajanon/celily"
-description = "Guest-side DNS relay for celily: UDP queries in, TCP-framed messages out on a unix socket"
+description = "Guest-side relays for celily: DNS queries and TCP connections, passed to celily over unix sockets"
 authors = ["Alexis Janon"]
 
 [lints.rust]
