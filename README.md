@@ -73,10 +73,10 @@ Optional:
    cargo build --release
    ```
 
-   celily runs `celily-relay`, its DNS relay, in every instance: install both
-   binaries in the same directory. The relay runs in the guest, so it has to
-   work there: build it static if the guest's C library may be older than the
-   host's (as `builder/` does):
+   celily runs `celily-relay`, its DNS and HTTP relay, in every instance:
+   install both binaries in the same directory. The relay runs in the guest, so
+   it has to work there: build it static if the guest's C library may be older
+   than the host's (as `builder/` does):
 
    ```bash
    cargo rustc --release -p celily-relay -- -C target-feature=+crt-static
@@ -184,7 +184,9 @@ per-instance MITM proxy.
   ([proxelar](https://github.com/emanuele-em/proxelar)), enforces an HTTP
   host/path allowlist and injects authentication headers where configured. HTTPS
   and plain HTTP are allowed by separate rule types: a secret only crosses the
-  network in cleartext if a plain HTTP rule says so.
+  network in cleartext if a plain HTTP rule says so. The container reaches it
+  through `celily-relay` on its own loopback (HTTP_PROXY and HTTPS_PROXY), which
+  passes each connection on through a mounted unix socket.
 - TCP rules allow raw connections to specific IP/port
 - DNS filtering is always on: only the hosts on the same allowlist as HTTP
   resolve. A relay in the container (`celily-relay`) passes the guest's queries

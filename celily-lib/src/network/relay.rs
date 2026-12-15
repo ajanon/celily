@@ -30,6 +30,8 @@ pub(crate) enum Service {
     /// Name resolution. The relay is connected to the DNS filter once it
     /// listens.
     Dns,
+    /// The HTTP proxy, for clients that reach it over TCP.
+    Http,
 }
 
 impl Service {
@@ -37,6 +39,7 @@ impl Service {
     fn name(self) -> &'static str {
         match self {
             Self::Dns => "DNS relay",
+            Self::Http => "HTTP relay",
         }
     }
 
@@ -44,6 +47,7 @@ impl Service {
     fn loss(self) -> &'static str {
         match self {
             Self::Dns => "names no longer resolve in the instance",
+            Self::Http => "the instance no longer reaches the HTTP proxy",
         }
     }
 }

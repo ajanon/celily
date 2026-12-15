@@ -80,38 +80,42 @@ stdin; every other setup step keeps stdin `/dev/null`. Network isolation is set
 up after the instance exists, then eth0 is attached with a separate
 `config device add` (it needs the bridge to exist). Then `.start()?` boots,
 waits for systemd, pushes the CA cert, rebuilds the trust store, mounts the
-sockets directory, and starts the DNS relay. Do not use `lxc launch` directly.
+sockets directory, and starts the relays. Do not use `lxc launch` directly.
 `InstanceGuard::Drop` calls `lxc delete --force` (unless `--keep-instance`).
 `.init()` refuses VMs (`InstanceError::VmUnsupported`): a mounted unix socket
 does not reach into a VM. The VM code paths stay for a later vsock transport.
 The builder accepts `raw_idmap` for containers (not VMs; `resolve_context` sets
 it only with a read-write bind mount) and warns on container-only limits applied
-to VMs. Drop order: the DNS relay's `Relay`, then `InstanceGuard`, then
+to VMs. Drop order: the relays (`Relay`), then `InstanceGuard`, then
 `NetworkIsolation` -- guaranteed by `Instance<Running>`'s field declaration
 order.
 
 **Network isolation**: network isolation is mandatory -- every instance gets a
 dedicated bridge with an egress ACL, and proxelar (`proxyapi`, see
 `celily-lib/src/network/proxelar.rs`) running in-process on the celily runtime:
-an HTTP forward proxy bound to the bridge gateway, and the DNS filter (below).
+an HTTP forward proxy and the DNS filter (below), each serving a unix socket
+that a `celily-relay` process in the instance passes the guest's traffic to.
 HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
-`CelilyHandler` (`network/handler.rs`), which serves only clients in the bridge
-subnet (`BridgeSubnet::has_instance`): the gateway is a host address other
-containers and LAN peers may route to. TCP rules (`type = "tcp"`) are enforced
-at the bridge ACL (nftables) level and bypass the proxy entirely. The CA is
-generated per instance in a 0700 directory under `$XDG_RUNTIME_DIR`, removed
-when `ProxelarGuard` drops. Its `sockets/` subdirectory (0755, sockets 0666,
-each bound before the mount: see `ProxelarGuard::start`) is mounted read-only at
+`CelilyHandler` (`network/handler.rs`), which serves unix socket clients only,
+whatever their uid: a guest uid, mapped or not, says nothing. The socket's path
+is the gate. TCP rules (`type = "tcp"`) are enforced at the bridge ACL
+(nftables) level and bypass the proxy entirely. The CA is generated per instance
+in a 0700 directory under `$XDG_RUNTIME_DIR`, removed when `ProxelarGuard`
+drops. Its `sockets/` subdirectory (0755, `dns.sock` and `http.sock` 0666, each
+bound before the mount: see `ProxelarGuard::start`) is mounted read-only at
 `/run/celily/sockets`, never the 0700 directory itself (the CA key is there).
 celily only listens there: it never connects to or reads anything under it. The
 CA cert is pushed into the instance once systemd is up (`lxc file push`, then a
-trust store rebuild), and `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (both cases) are
-injected into `lxc exec` *after* user-specified env vars so config cannot
-override them by mistake (the sandbox can always drop them: the bridge ACL is
-the boundary). `Instance<Running>` holds the DNS relay's `Relay`,
+trust store rebuild). After the DNS relay, `Instance::start` runs the HTTP relay
+as root (`celily-relay tcp 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`),
+and `HTTP_PROXY`/`HTTPS_PROXY` (`http://127.0.0.1:34975`) and `NO_PROXY` (both
+cases) are injected into `lxc exec` *after* user-specified env vars so config
+cannot override them by mistake (the sandbox can always drop them: the bridge
+ACL is the boundary). `Instance<Running>` holds the relays' `Relay`s,
 `InstanceGuard` and `NetworkIsolation` with field declaration order guaranteeing
-the relay is stopped before the instance is deleted (its end would be logged as
-a failure otherwise), and the instance deleted before the bridge is torn down.
+the relays are stopped before the instance is deleted (their end would be logged
+as a failure otherwise), and the instance deleted before the bridge is torn
+down.
 
 **DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
 `raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and answers no DNS
@@ -441,12 +445,12 @@ variant to the `Providers` enum.
   separate lines joined with `\n`. No `both` line.
 - `bridge_name()` produces a max-15-char bridge name from the image prefix and
   UUID: `<prefix6>-<uuid8>`. Linux bridge names are capped at 15 characters.
-- `Instance<Running>` field order: `dns_relay` (Relay) is declared first, so the
-  relay is stopped before the instance is deleted: its end would otherwise be
-  logged as a failure. `guard` (InstanceGuard) is declared before `isolation`
-  (NetworkIsolation) so Rust's drop order guarantees the instance is deleted
-  before the isolation bridge is torn down. Reordering these fields will cause
-  `lxc delete` failures.
+- `Instance<Running>` field order: `dns_relay` and `http_relay` (Relay) are
+  declared first, so the relays are stopped before the instance is deleted:
+  their end would otherwise be logged as a failure. `guard` (InstanceGuard) is
+  declared before `isolation` (NetworkIsolation) so Rust's drop order guarantees
+  the instance is deleted before the isolation bridge is torn down. Reordering
+  these fields will cause `lxc delete` failures.
 - `CelilyHandler::handle_tunnel` closes every raw tunnel (a CONNECT payload that
   is neither TLS nor HTTP), even to an allowed host: HTTP rules only allow HTTP
   requests, and TCP rules bypass the proxy.

@@ -347,9 +347,10 @@ an egress ACL that blocks all TCP traffic except connections to a
 per-instance proxy running inside the *celily* process. The proxy
 enforces an allowlist of permitted hosts and optional path prefixes,
 and injects authentication headers where configured (see _auth_ in
-*celily-config*(5)). The proxy listens on the host's address on the
-bridge, and only serves the instance: requests from anywhere else, other
-containers included, get a 403.
+*celily-config*(5)). The proxy has no network address: *celily-relay*
+listens on the instance's loopback (_127.0.0.1_ port 34975) and passes
+each connection on to it through a unix socket mounted into that
+instance alone.
 *HTTP_PROXY*, *HTTPS_PROXY* (and their lowercase forms),
 *NODE_USE_ENV_PROXY* and *NODE_USE_SYSTEM_CA* are forcibly injected so
 that proxy-aware tools work transparently. They are a convenience, not
@@ -390,9 +391,10 @@ is not on the host's filesystem.
 	Configuration fragments that profiles are made of.
 
 *celily-relay*
-	The DNS relay run in every instance, read from the directory of
-	the *celily* binary (symbolic links resolved). Required. It runs in
-	the guest: static, or linked against a C library the guest has.
+	The DNS and HTTP relays run in every instance, read from the
+	directory of the *celily* binary (symbolic links resolved).
+	Required. It runs in the guest: static, or linked against a C
+	library the guest has.
 
 # EXAMPLES
 
