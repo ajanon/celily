@@ -148,9 +148,9 @@ impl crate::backend::InstanceBackend for LxcBackend {
         let mut cmd = self.lxc_project_command_async();
         cmd.args(["init", &config.image, name]);
 
-        // No profile: the daemon's default profile could add a NIC that
-        // bypasses the isolation bridge, disks, or raw.lxc. Every device
-        // is celily's own, and they all arrive through the stdin payload.
+        // No profile: the daemon's default profile could add a NIC (the
+        // instance has none), disks, or raw.lxc. Every device is celily's
+        // own, and they all arrive through the stdin payload.
         cmd.arg("--no-profiles");
         if config.ephemeral {
             cmd.arg("--ephemeral");
@@ -179,20 +179,6 @@ impl crate::backend::InstanceBackend for LxcBackend {
         self.lxc_project_command()
             .args(["delete", "--force", name])
             .run()
-    }
-
-    async fn attach_to_bridge(&self, name: &str, bridge_name: &str) -> Result<(), Self::Error> {
-        let args = vec![
-            "config".to_string(),
-            "device".to_string(),
-            "add".to_string(),
-            name.to_string(),
-            "eth0".to_string(),
-            "nic".to_string(),
-            "nictype=bridged".to_string(),
-            format!("parent={bridge_name}"),
-        ];
-        self.lxc_project_command_async().args(&args).run().await
     }
 
     async fn add_device(

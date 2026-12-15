@@ -22,7 +22,6 @@ use crate::cli::Args;
 use crate::config::BackendKind;
 use crate::context::{resolve_context, resolve_git_identity};
 use crate::git_remote::SandboxRemote;
-use crate::util::bridge_name;
 
 /// Top-level application logic: load config, resolve context, build
 /// the isolated environment via the library, then run the command.
@@ -117,8 +116,6 @@ async fn run() -> anyhow::Result<i32> {
         .maybe_dns_upstream(ctx.dns_upstream)
         .build();
 
-    let bridge = bridge_name(&ctx.image, &ctx.instance_uuid);
-
     // --- Build and initialize the isolated environment ---
     let mut lxc = match cfg.backend.kind.unwrap_or(BackendKind::Lxd) {
         BackendKind::Lxd => LxcBackend::lxd(),
@@ -139,7 +136,6 @@ async fn run() -> anyhow::Result<i32> {
         .network_backend(lxc.clone())
         .image(ctx.image.clone())
         .name(ctx.name.clone())
-        .bridge_name(bridge)
         .kind(ctx.kind)
         .distro(distro_kind)
         .limits(limits)
@@ -260,8 +256,8 @@ async fn run() -> anyhow::Result<i32> {
             .await?
     };
 
-    // Instance dropped here (lxc delete), then isolation bridge torn
-    // down. Guaranteed by Instance<Running>'s field declaration order.
+    // Instance dropped here (lxc delete), then the proxy stopped.
+    // Guaranteed by Instance<Running>'s field declaration order.
     drop(running);
     Ok(code)
 }

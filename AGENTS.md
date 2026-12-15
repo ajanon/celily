@@ -71,31 +71,29 @@ the trait first, then implement it for `LxcBackend`.
 
 **Instance lifecycle**: `Instance::prepare().....build()` assembles
 configuration (no LXD calls). Then `.init()?` creates the LXD instance
-(`lxc init --no-profiles`: a profile could add a NIC outside the isolation
-bridge) with the full `api.InstancePut` JSON document piped on stdin
+(`lxc init --no-profiles`: a profile could add a NIC, and the instance has none)
+with the full `api.InstancePut` JSON document piped on stdin
 (`backend/lxd/payload.rs`: description, config keys, and every device, root disk
 included, in a single create RPC). No `--storage`: the CLI overwrites a stdin
 root device when the flag is passed. This is the one setup call with piped
 stdin; every other setup step keeps stdin `/dev/null`. Network isolation is set
-up after the instance exists, then eth0 is attached with a separate
-`config device add` (it needs the bridge to exist). Then `.start()?` boots,
-waits for systemd, pushes the CA cert, rebuilds the trust store, mounts the
-sockets directory, and starts the relays. Do not use `lxc launch` directly.
-`InstanceGuard::Drop` calls `lxc delete --force` (unless `--keep-instance`).
-`.init()` refuses VMs (`InstanceError::VmUnsupported`): a mounted unix socket
-does not reach into a VM. The VM code paths stay for a later vsock transport.
-The builder accepts `raw_idmap` for containers (not VMs; `resolve_context` sets
-it only with a read-write bind mount) and warns on container-only limits applied
-to VMs. Drop order: the relays (`Relay`), then `InstanceGuard`, then
-`NetworkIsolation` -- guaranteed by `Instance<Running>`'s field declaration
-order.
+up after the instance exists. Then `.start()?` boots, waits for systemd, pushes
+the CA cert, rebuilds the trust store, mounts the sockets directory, and starts
+the relays. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
+`lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
+(`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
+VM. The VM code paths stay for a later vsock transport. The builder accepts
+`raw_idmap` for containers (not VMs; `resolve_context` sets it only with a
+read-write bind mount) and warns on container-only limits applied to VMs. Drop
+order: the relays (`Relay`), then `InstanceGuard`, then `NetworkIsolation` --
+guaranteed by `Instance<Running>`'s field declaration order.
 
-**Network isolation**: network isolation is mandatory -- every instance gets a
-dedicated bridge with an egress ACL, and proxelar (`proxyapi`, see
-`celily-lib/src/network/proxelar.rs`) running in-process on the celily runtime:
-an HTTP forward proxy and the DNS filter (below), each serving a unix socket
-that a `celily-relay` process in the instance passes the guest's traffic to.
-HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
+**Network isolation**: network isolation is mandatory -- the instance has no
+network interface, only its loopback. Its one way out is proxelar (`proxyapi`,
+see `celily-lib/src/network/proxelar.rs`) running in-process on the celily
+runtime: an HTTP forward proxy and the DNS filter (below), each serving a unix
+socket that a `celily-relay` process in the instance passes the guest's traffic
+to. HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
 `CelilyHandler` (`network/handler.rs`), which serves unix socket clients only,
 whatever their uid: a guest uid, mapped or not, says nothing. The socket's path
 is the gate. The CA is generated per instance in a 0700 directory under
@@ -109,19 +107,17 @@ trust store rebuild). After the DNS relay, `Instance::start` runs the HTTP relay
 as root (`celily-relay tcp 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`),
 and `HTTP_PROXY`/`HTTPS_PROXY` (`http://127.0.0.1:34975`) and `NO_PROXY` (both
 cases) are injected into `lxc exec` *after* user-specified env vars so config
-cannot override them by mistake (the sandbox can always drop them: the bridge
-ACL is the boundary). `Instance<Running>` holds the relays' `Relay`s,
-`InstanceGuard` and `NetworkIsolation` with field declaration order guaranteeing
-the relays are stopped before the instance is deleted (their end would be logged
-as a failure otherwise), and the instance deleted before the bridge is torn
-down.
+cannot override them by mistake (the sandbox can always drop them: having no
+network interface is the boundary). `Instance<Running>` holds the relays'
+`Relay`s, `InstanceGuard` and `NetworkIsolation` with field declaration order
+guaranteeing the relays are stopped before the instance is deleted (their end
+would be logged as a failure otherwise), and the instance deleted before
+proxelar stops and removes the directory the instance mounts.
 
-**DNS filtering**: always on, no config toggle. No DNS crosses the bridge:
-`raw.dnsmasq` is `port=0`, so dnsmasq serves DHCP only and answers no DNS
-queries (LXD's own nftables rules let port 53 reach the host from the bridge
-whatever the ACL). Instead, `Instance::start` pushes `celily-relay` (opened next
-to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
-anything is created) to `/run/celily/`, runs it as root through `exec_argv`
+**DNS filtering**: always on, no config toggle. `Instance::start` pushes
+`celily-relay` (opened next to `current_exe` by `celily/src/main.rs`, so a
+missing relay fails before anything is created) to `/run/celily/`, runs it as
+root through `exec_argv`
 (`celily-relay dns 127.0.0.1:53 unix:/run/celily/sockets/dns.sock`), waits for
 its `listening on` line (printed once connected to `dns.sock`), then points
 systemd-resolved at it (drop-in in `/run/systemd/resolved.conf.d/`, restart).
@@ -137,9 +133,7 @@ resolver: `network.dns_upstream` (`address:port`), or by default the first
 that ends mid-session is logged, never restarted, and never stops celily: names
 stop resolving. Answers go back to guest clients as they come, whatever their
 size: the relay listens on UDP only, so a truncated answer could not be retried
-(systemd-resolved accepts them). Incus still advertises the bridge's IPv6
-address as a DNS server (forced in its dnsmasq arguments): nothing answers
-there, and `Domains=~.` sends every name to the relay anyway.
+(systemd-resolved accepts them).
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
 hardcoded default. CLI over config is resolved in `resolve_context`
@@ -396,7 +390,7 @@ the same key. CLI `--env` is the highest priority.
 forms: curl reads only `http_proxy`) are injected at the highest priority --
 they override `--env`, `--pass-env`, and `env`/`pass_env` entries with the same
 key. This is a convenience, not a security property: any process can drop them.
-The bridge ACL, which rejects all egress, is what keeps traffic on the proxy.
+The instance having no network interface is what keeps traffic on the proxy.
 `NO_PROXY` is the instance's loopback, `localhost,127.0.0.1,::1,[::1]`: through
 the proxy (on the host) loopback would be the host's. No CIDR: Node and Python's
 urllib don't parse it, and `[::1]` is the form urllib matches.
@@ -439,14 +433,12 @@ variant to the `Providers` enum.
   `safe.directory` for the project via `GIT_CONFIG_COUNT`. When set, it emits
   `uid {host_uid} {container_uid}` and `gid {host_gid} {container_gid}` as two
   separate lines joined with `\n`. No `both` line.
-- `bridge_name()` produces a max-15-char bridge name from the image prefix and
-  UUID: `<prefix6>-<uuid8>`. Linux bridge names are capped at 15 characters.
 - `Instance<Running>` field order: `dns_relay` and `http_relay` (Relay) are
   declared first, so the relays are stopped before the instance is deleted:
   their end would otherwise be logged as a failure. `guard` (InstanceGuard) is
   declared before `isolation` (NetworkIsolation) so Rust's drop order guarantees
-  the instance is deleted before the isolation bridge is torn down. Reordering
-  these fields will cause `lxc delete` failures.
+  the instance is deleted before proxelar stops serving it and removes its
+  sockets directory.
 - `CelilyHandler::handle_tunnel` closes every raw tunnel (a CONNECT payload that
   is neither TLS nor HTTP), even to an allowed host: rules only allow HTTP
   requests.

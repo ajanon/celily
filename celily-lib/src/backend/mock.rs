@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use super::{BridgeGuard, BridgeSubnet, CreateBridgeParams, Device, ExecStdio, InstanceConfig};
+use super::{Device, ExecStdio, InstanceConfig};
 
 /// A mock [`super::InstanceBackend`] that records all calls for verification.
 pub struct MockInstanceBackend {
@@ -27,7 +27,6 @@ pub enum MockInstanceCall {
     Create { name: String },
     Start { name: String },
     Delete { name: String },
-    AttachToBridge { name: String, bridge: String },
     AddDevice { name: String, device_name: String },
     Exec { name: String },
     ExecStdout { name: String },
@@ -60,17 +59,6 @@ impl super::InstanceBackend for MockInstanceBackend {
         self.calls.lock().unwrap().push(MockInstanceCall::Delete {
             name: name.to_string(),
         });
-        Ok(())
-    }
-
-    async fn attach_to_bridge(&self, name: &str, bridge: &str) -> Result<(), Self::Error> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push(MockInstanceCall::AttachToBridge {
-                name: name.to_string(),
-                bridge: bridge.to_string(),
-            });
         Ok(())
     }
 
@@ -158,60 +146,12 @@ impl super::InstanceBackend for MockInstanceBackend {
 // Mock network backend
 // ---------------------------------------------------------------------------
 
-pub struct MockNetworkBackend {
-    pub calls: Mutex<Vec<MockNetworkCall>>,
-}
+pub struct MockNetworkBackend;
 
 impl MockNetworkBackend {
     pub fn new() -> Self {
-        Self {
-            calls: Mutex::new(Vec::new()),
-        }
+        Self
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum MockNetworkCall {
-    CreateBridge { name: String },
-}
-
-pub struct MockBridgeGuard {
-    pub dropped: Mutex<bool>,
-}
-
-impl MockBridgeGuard {
-    fn new() -> Self {
-        Self {
-            dropped: Mutex::new(false),
-        }
-    }
-}
-
-impl BridgeGuard for MockBridgeGuard {}
-
-impl Drop for MockBridgeGuard {
-    fn drop(&mut self) {
-        *self.dropped.lock().unwrap() = true;
-    }
-}
-
-#[async_trait]
-impl super::NetworkBackend for MockNetworkBackend {
-    type Error = MockError;
-
-    async fn create_bridge(
-        &self,
-        name: &str,
-        _params: &CreateBridgeParams,
-    ) -> Result<(Box<dyn BridgeGuard>, BridgeSubnet), Self::Error> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push(MockNetworkCall::CreateBridge {
-                name: name.to_string(),
-            });
-        let guard: Box<dyn BridgeGuard> = Box::new(MockBridgeGuard::new());
-        let subnet = BridgeSubnet::parse("10.0.0.1/24").unwrap();
-        Ok((guard, subnet))
-    }
-}
+impl super::NetworkBackend for MockNetworkBackend {}

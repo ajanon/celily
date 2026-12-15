@@ -494,14 +494,11 @@ lxc exec --project celily INSTANCE -- \\
 
 # [network] SECTION
 
-Network isolation is mandatory. Every *celily* invocation creates a
-per-instance LXD/Incus bridge with an egress ACL and per-instance proxies,
-running inside the *celily* process, that enforce the allowlist.
+Network isolation is mandatory. Every *celily* instance is created
+without any network interface, only its loopback. Its one way out is a
+pair of per-instance proxies, running inside the *celily* process, that
+enforce the allowlist.
 
-- A dedicated bridge is created for the instance with an egress ACL
-	that blocks all traffic. LXD and Incus still let DNS (port 53)
-	reach the host from the bridge; the bridge's dnsmasq serves DHCP
-	only, with its DNS turned off.
 - An HTTP forward proxy and a DNS filter run inside the *celily*
 	process on the host. Neither has a network address: *celily-relay*,
 	run as root in the container, listens on its loopback and passes
@@ -515,15 +512,15 @@ running inside the *celily* process, that enforce the allowlist.
 	environment variables are forcibly injected into the container at
 	the highest priority -- they cannot be overridden by *--env* or
 	config. They are a convenience, not the boundary: a process can drop
-	them, and the ACL still applies. *NO_PROXY* lists the instance's
-	loopback (_localhost,127.0.0.1,::1,[::1]_): the proxy runs on the
-	host, where loopback is the host's.
+	them, and the instance still has no network interface. *NO_PROXY*
+	lists the instance's loopback (_localhost,127.0.0.1,::1,[::1]_): the
+	proxy runs on the host, where loopback is the host's.
 - A per-instance CA certificate is pushed into the container so
 	TLS-terminated connections through the proxy are trusted.
 
 If the agent ignores the proxy environment variables and attempts
-a direct connection, the bridge ACL rejects it. The proxy is the only
-working path to HTTP/HTTPS.
+a direct connection, there is no interface to make it through. The
+proxy is the only working path to HTTP/HTTPS.
 
 A CONNECT tunnel through the proxy must carry TLS or HTTP: any other
 tunnel (SSH, for example) is closed, whatever its target.

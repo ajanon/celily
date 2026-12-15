@@ -8,15 +8,7 @@ pub mod network;
 pub mod secrets;
 pub mod util;
 
-pub use backend::{
-    BridgeGuard,
-    BridgeSubnet,
-    CreateBridgeParams,
-    Device,
-    ExecStdio,
-    InstanceBackend,
-    NetworkBackend,
-};
+pub use backend::{Device, ExecStdio, InstanceBackend, NetworkBackend};
 pub use command::{AsyncCommandExt, CommandError, CommandExt};
 pub use distro::DistroKind;
 pub use instance::{

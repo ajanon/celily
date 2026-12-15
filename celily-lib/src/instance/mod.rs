@@ -111,7 +111,6 @@ impl SystemState {
 pub(crate) struct LaunchConfig {
     pub(crate) image: String,
     pub(crate) name: String,
-    pub(crate) bridge_name: String,
     pub(crate) kind: InstanceKind,
     pub(crate) distro: DistroKind,
     pub(crate) mounts: Vec<Mount>,

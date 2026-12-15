@@ -48,15 +48,9 @@ class Lxc(Backend):
         )
 
     def exists(self, obj):
-        # Bridges and ACLs live in the default project: celily creates
-        # them there (non-default LXD projects have no bridge networks).
         match obj.kind:
             case Kind.INSTANCE:
                 path = f"/1.0/instances/{obj.name}?project={self.project}"
-            case Kind.BRIDGE:
-                path = f"/1.0/networks/{obj.name}"
-            case Kind.ACL:
-                path = f"/1.0/network-acls/{obj.name}"
         proc = self._cli("query", path)
         if proc.returncode == 0:
             return True
@@ -68,10 +62,6 @@ class Lxc(Backend):
         match obj.kind:
             case Kind.INSTANCE:
                 args = ["delete", "--force", "--project", self.project, obj.name]
-            case Kind.BRIDGE:
-                args = ["network", "delete", obj.name]
-            case Kind.ACL:
-                args = ["network", "acl", "delete", obj.name]
         proc = self._cli(*args)
         if proc.returncode != 0:
             print(

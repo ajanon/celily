@@ -2,8 +2,7 @@
 
 celily tested as a black box: the binary, run the way a user runs it, against a
 real LXD or Incus. `cargo test` covers the logic; these tests cover what only
-shows up with a real backend: instances, bridges, ACLs, the proxy, and whatever
-is left behind.
+shows up with a real backend: instances, the proxy, and whatever is left behind.
 
 ## Requirements
 
@@ -87,12 +86,12 @@ config, and runs celily from there the way a user does:
   each run. It comes after the `cell` fragment (distro, image, backend), so it
   can override it.
 - `celily.run(*args)`: runs celily in `~/project` (`celily.project`) and returns
-  `returncode`, `stdout`, `stderr`, and `created` (the instance, bridge and ACL
-  celily logged creating).
-- After every run, `run()` checks that nothing is left behind (instance, bridge,
-  ACL, files in the runtime directory). Leftovers are deleted and the test
-  fails. The check goes by the names celily logs: a run that exits 0 without
-  logging all three fails too.
+  `returncode`, `stdout`, `stderr`, and `created` (the instance celily logged
+  creating).
+- After every run, `run()` checks that nothing is left behind (the instance,
+  files in the runtime directory). Leftovers are deleted and the test fails. The
+  check goes by the name celily logs: a run that exits 0 without logging it
+  fails too.
 - celily's log goes to the captured output: it shows when a test fails, and in
   the junit report.
 - `celily.bin`: first in celily's `PATH`, for stubs of the host tools it runs

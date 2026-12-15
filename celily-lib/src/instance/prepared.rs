@@ -13,7 +13,7 @@ use super::{
     LaunchConfig,
     Running,
 };
-use crate::backend::{CreateBridgeParams, Device, InstanceBackend, InstanceConfig, NetworkBackend};
+use crate::backend::{Device, InstanceBackend, InstanceConfig, NetworkBackend};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
 use crate::mount::Mount;
@@ -42,7 +42,6 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
         network_backend: Arc<NB>,
         image: String,
         name: Option<String>,
-        bridge_name: Option<String>,
         #[builder(default)] kind: InstanceKind,
         distro: DistroKind,
         limits: Limits,
@@ -69,15 +68,10 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
             let uuid = uuid::Uuid::new_v4().to_string();
             uuid[..8].to_string()
         });
-        let bridge_name = bridge_name.unwrap_or_else(|| {
-            let uuid = uuid::Uuid::new_v4();
-            format!("br-{}", &uuid.to_string()[..8])
-        });
 
         let config = LaunchConfig {
             image,
             name,
-            bridge_name,
             kind,
             distro,
             mounts,
@@ -177,23 +171,8 @@ impl<IB: InstanceBackend, NB: NetworkBackend> Instance<IB, NB, Prepared> {
             self.config.keep,
         );
 
-        let cbp = CreateBridgeParams {
-            keep: self.config.keep,
-        };
-        let (isolation, ca_cert) = NetworkIsolation::setup(
-            self.network_backend.as_ref(),
-            &self.config.bridge_name,
-            &cbp,
-            &self.config.network,
-            self.secret_provider.as_deref(),
-        )
-        .await?;
-
-        // Attach instance to the isolation bridge.
-        self.instance_backend
-            .attach_to_bridge(&self.config.name, &self.config.bridge_name)
-            .await
-            .map_err(|e| InstanceError::backend("failed to attach instance to bridge", e))?;
+        let (isolation, ca_cert) =
+            NetworkIsolation::setup(&self.config.network, self.secret_provider.as_deref()).await?;
 
         Ok(Instance {
             instance_backend: self.instance_backend,
@@ -241,7 +220,6 @@ mod tests {
             config: LaunchConfig {
                 image: "celily".into(),
                 name: "inst".into(),
-                bridge_name: "br-test".into(),
                 kind,
                 distro: DistroKind::Arch,
                 mounts,

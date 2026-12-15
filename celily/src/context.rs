@@ -45,8 +45,6 @@ pub struct RunContext {
     pub name: String,
     pub ephemeral: bool,
     pub description: String,
-    /// Random identifier shared between the instance name and bridge name.
-    pub instance_uuid: uuid::Uuid,
     /// Network allow rules from config.
     pub network_allow: Vec<NetworkRule>,
     /// Where allowed DNS queries are resolved, from config.
@@ -280,11 +278,10 @@ pub fn resolve_context(
         env_map.insert(k.to_string(), v.to_string());
     }
 
-    let instance_uuid = uuid::Uuid::new_v4();
     let name = args
         .name
         .clone()
-        .unwrap_or_else(|| instance_name(cwd, home, &image, &instance_uuid));
+        .unwrap_or_else(|| instance_name(cwd, home, &image, &uuid::Uuid::new_v4()));
     let ephemeral = !args.keep_instance;
     let description = format!("celily run ({image} at {})", cwd.display());
 
@@ -344,7 +341,6 @@ pub fn resolve_context(
         name,
         ephemeral,
         description,
-        instance_uuid,
         network_allow,
         dns_upstream: cfg.network.dns_upstream,
         security_nesting,

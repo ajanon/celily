@@ -97,7 +97,6 @@ impl ProxelarGuard {
     /// the instance must trust. Connections wait in the backlog until the
     /// tasks accept them; a task that fails logs it.
     pub(crate) async fn start(
-        bridge_name: &str,
         rules: Vec<NetworkRule>,
         auth_secrets: HashMap<String, String>,
         dns_upstream: Option<SocketAddr>,
@@ -115,7 +114,10 @@ impl ProxelarGuard {
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(ProxelarError::MissingEnv {
             var: "XDG_RUNTIME_DIR",
         })?;
-        let ca_dir = PathBuf::from(runtime_dir).join(format!("celily-proxelar-{bridge_name}"));
+        // Not the instance name: its 63 characters would push the socket
+        // paths below past the 108 bytes of a unix socket address.
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let ca_dir = PathBuf::from(runtime_dir).join(format!("celily-proxelar-{}", &id[..8]));
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&ca_dir)
@@ -140,7 +142,7 @@ impl ProxelarGuard {
         let dns_listener = bind(DNS_SOCKET).map_err(context)?;
         let http_listener = bind(HTTP_SOCKET).map_err(context)?;
 
-        info!(%dns_upstream, "starting proxelar");
+        info!(dir = %ca_dir.display(), %dns_upstream, "starting proxelar");
 
         let http_proxy = Proxy::new(proxy_config(ProxyMode::Forward, &ca_dir));
         let http_handler = CelilyHandler::new(rules.clone(), auth_secrets);
