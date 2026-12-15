@@ -37,12 +37,6 @@ pub enum ConfigNetworkRule {
 
     #[serde(rename = "https")]
     Https(ConfigHttpRule),
-
-    #[serde(rename = "tcp")]
-    Tcp {
-        host: std::net::IpAddr,
-        ports: Vec<u16>,
-    },
 }
 
 /// The keys of an `http` or `https` rule.
@@ -70,7 +64,6 @@ impl ConfigNetworkRule {
         match self {
             Self::Http(rule) => rule.into_library(HttpScheme::Http),
             Self::Https(rule) => rule.into_library(HttpScheme::Https),
-            Self::Tcp { host, ports } => Ok(NetworkRule::Tcp { host, ports }),
         }
     }
 }
@@ -208,9 +201,7 @@ quota = { max_requests = 0, window = "1h" }
             let toml = format!("[[allow]]\ntype = \"{kind}\"\nhost = \"a.example\"\n");
             let nc: NetworkConfig = toml::from_str(&toml).unwrap();
             let rule = nc.allow.into_iter().next().unwrap().into_library().unwrap();
-            let NetworkRule::Http { scheme, .. } = rule else {
-                panic!("expected an HTTP rule");
-            };
+            let NetworkRule::Http { scheme, .. } = rule;
             assert_eq!(scheme, expected);
         }
         let toml = "[[allow]]\ntype = \"https\"\nhost = \"a.example\"\nport = 1\n";
@@ -223,11 +214,8 @@ quota = { max_requests = 0, window = "1h" }
         let ports = |rule: &str| {
             let nc: NetworkConfig = toml::from_str(&format!("[[allow]]\n{rule}\n")).unwrap();
             let rule = nc.allow.into_iter().next().unwrap().into_library();
-            match rule {
-                Ok(NetworkRule::Http { ports, .. }) => Ok(ports),
-                Ok(_) => panic!("expected an HTTP rule"),
-                Err(e) => Err(e.to_string()),
-            }
+            rule.map(|NetworkRule::Http { ports, .. }| ports)
+                .map_err(|e| e.to_string())
         };
         assert_eq!(ports("type = \"https\"\nhost = \"a\""), Ok(vec![443]));
         assert_eq!(ports("type = \"http\"\nhost = \"a\""), Ok(vec![80]));
@@ -247,55 +235,6 @@ quota = { max_requests = 0, window = "1h" }
             let rule = nc.allow.into_iter().next().unwrap();
             let err = rule.into_library().unwrap_err().to_string();
             assert!(err.contains(&format!("a.example: {key} is empty")), "{err}");
-        }
-    }
-
-    #[test]
-    fn deserialize_tcp_valid_ip() {
-        let toml = r#"
-[[allow]]
-type = "tcp"
-host = "10.0.0.5"
-ports = [22, 8443]
-"#;
-        let nc: NetworkConfig = toml::from_str(toml).unwrap();
-        let rule = nc.allow.into_iter().next().unwrap();
-        let lib_rule = rule.into_library().unwrap();
-        if let NetworkRule::Tcp { host, ports } = lib_rule {
-            assert_eq!(host, "10.0.0.5".parse::<std::net::IpAddr>().unwrap());
-            assert_eq!(ports, vec![22, 8443]);
-        } else {
-            panic!("expected Tcp rule");
-        }
-    }
-
-    #[test]
-    fn deserialize_tcp_rejects_hostname() {
-        let toml = r#"
-[[allow]]
-type = "tcp"
-host = "api.example.com"
-ports = [443]
-"#;
-        let err = toml::from_str::<NetworkConfig>(toml).unwrap_err();
-        assert!(err.to_string().contains("IP address") || err.to_string().contains("invalid IP"));
-    }
-
-    #[test]
-    fn deserialize_tcp_valid_ipv6() {
-        let toml = r#"
-[[allow]]
-type = "tcp"
-host = "::1"
-ports = [22]
-"#;
-        let nc: NetworkConfig = toml::from_str(toml).unwrap();
-        let rule = nc.allow.into_iter().next().unwrap();
-        let lib_rule = rule.into_library().unwrap();
-        if let NetworkRule::Tcp { host, .. } = lib_rule {
-            assert_eq!(host, "::1".parse::<std::net::IpAddr>().unwrap());
-        } else {
-            panic!("expected Tcp rule");
         }
     }
 }

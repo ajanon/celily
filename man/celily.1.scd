@@ -343,9 +343,8 @@ about every read-write mount, the project directory included.
 ## Network security
 
 Every *celily* invocation creates a per-instance LXD/Incus bridge with
-an egress ACL that blocks all TCP traffic but connections to the
-destinations of TCP rules, and a per-instance proxy running inside the
-*celily* process. The proxy enforces an allowlist of permitted hosts
+an egress ACL that blocks all traffic, and a per-instance proxy running
+inside the *celily* process. The proxy enforces an allowlist of permitted hosts
 and optional path prefixes, and injects authentication headers where
 configured (see _auth_ in *celily-config*(5)). The proxy has no
 network address: *celily-relay* listens on the instance's loopback
@@ -355,9 +354,9 @@ a unix socket mounted into that instance alone.
 *NODE_USE_ENV_PROXY* and *NODE_USE_SYSTEM_CA* are forcibly injected so
 that proxy-aware tools work transparently. They are a convenience, not
 the boundary: a process can drop them. Tools that ignore them reach
-nothing -- the bridge ACL rejects every TCP connection but those to TCP
-rules. *NO_PROXY* (both cases) lists only the instance's loopback,
-which the proxy, on the host, cannot reach.
+nothing -- the bridge ACL rejects every connection. *NO_PROXY* (both
+cases) lists only the instance's loopback, which the proxy, on the
+host, cannot reach.
 
 Instances are created without any LXD/Incus profile: a profile could
 add a network interface outside the isolation bridge, extra devices, or
@@ -367,8 +366,8 @@ raw configuration. Every device of the instance comes from *celily*.
 
 The instance, its bridge, and its ACL are deleted when *celily* exits.
 *celily* does not handle signals: if it is killed (closing its terminal
-is enough), the instance keeps running, with its mounts and the TCP
-rules of its ACL; only the proxy, which runs inside *celily*, is gone.
+is enough), the instance keeps running, with its mounts; only the
+proxy, which runs inside *celily*, is gone.
 Delete it with *lxc delete --force* _NAME_, and the bridge and ACL with
 *lxc network delete* and *lxc network acl delete*.
 

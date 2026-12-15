@@ -98,11 +98,10 @@ that a `celily-relay` process in the instance passes the guest's traffic to.
 HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
 `CelilyHandler` (`network/handler.rs`), which serves unix socket clients only,
 whatever their uid: a guest uid, mapped or not, says nothing. The socket's path
-is the gate. TCP rules (`type = "tcp"`) are enforced at the bridge ACL
-(nftables) level and bypass the proxy entirely. The CA is generated per instance
-in a 0700 directory under `$XDG_RUNTIME_DIR`, removed when `ProxelarGuard`
-drops. Its `sockets/` subdirectory (0755, `dns.sock` and `http.sock` 0666, each
-bound before the mount: see `ProxelarGuard::start`) is mounted read-only at
+is the gate. The CA is generated per instance in a 0700 directory under
+`$XDG_RUNTIME_DIR`, removed when `ProxelarGuard` drops. Its `sockets/`
+subdirectory (0755, `dns.sock` and `http.sock` 0666, each bound before the
+mount: see `ProxelarGuard::start`) is mounted read-only at
 `/run/celily/sockets`, never the 0700 directory itself (the CA key is there).
 celily only listens there: it never connects to or reads anything under it. The
 CA cert is pushed into the instance once systemd is up (`lxc file push`, then a
@@ -329,10 +328,9 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   network_ingress, network_egress (container-only limits warn on VMs but are
   passed through)
 - `[network]` -- network isolation config (allow, dns_upstream); `allow` rules
-  use a `type` discriminator (`"https"`, `"http"` or `"tcp"`). HTTP(S) rules
-  match their own scheme and `ports` only (default: 443 or 80), and are enforced
-  by the in-process proxy; TCP rules by the bridge egress ACL. See
-  `celily-config.5` for full schema.
+  use a `type` discriminator (`"https"` or `"http"`). Rules match their own
+  scheme and `ports` only (default: 443 or 80), and are enforced by the
+  in-process proxy. See `celily-config.5` for full schema.
 - `[worktree]` -- worktree mode configuration (user_name, user_email)
 - `pre_run` -- inline script run before the main command; one per fragment, all
   of them run (in fragment order), first failure aborts. stdin `/dev/null`,
@@ -399,11 +397,10 @@ the same key. CLI `--env` is the highest priority.
 forms: curl reads only `http_proxy`) are injected at the highest priority --
 they override `--env`, `--pass-env`, and `env`/`pass_env` entries with the same
 key. This is a convenience, not a security property: any process can drop them.
-The bridge ACL, which only lets TCP reach the destinations of TCP rules, is what
-keeps traffic on the proxy. `NO_PROXY` is the instance's loopback,
-`localhost,127.0.0.1,::1,[::1]`: through the proxy (on the host) loopback would
-be the host's. No CIDR: Node and Python's urllib don't parse it, and `[::1]` is
-the form urllib matches.
+The bridge ACL, which rejects all egress, is what keeps traffic on the proxy.
+`NO_PROXY` is the instance's loopback, `localhost,127.0.0.1,::1,[::1]`: through
+the proxy (on the host) loopback would be the host's. No CIDR: Node and Python's
+urllib don't parse it, and `[::1]` is the form urllib matches.
 
 ## Secrets handling
 
@@ -452,8 +449,8 @@ variant to the `Providers` enum.
   the instance is deleted before the isolation bridge is torn down. Reordering
   these fields will cause `lxc delete` failures.
 - `CelilyHandler::handle_tunnel` closes every raw tunnel (a CONNECT payload that
-  is neither TLS nor HTTP), even to an allowed host: HTTP rules only allow HTTP
-  requests, and TCP rules bypass the proxy.
+  is neither TLS nor HTTP), even to an allowed host: rules only allow HTTP
+  requests.
 - The sockets directory is added once systemd runs (`config device add`), not in
   the create payload: systemd's tmpfs on `/run` would hide it.
 

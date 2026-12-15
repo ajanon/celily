@@ -16,7 +16,6 @@ pub use backend::{
     ExecStdio,
     InstanceBackend,
     NetworkBackend,
-    TcpAllow,
 };
 pub use command::{AsyncCommandExt, CommandError, CommandExt};
 pub use distro::DistroKind;

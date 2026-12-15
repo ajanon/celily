@@ -60,9 +60,6 @@ impl HttpScheme {
 ///
 /// Rules are checked in config-file order; first match wins. Anything
 /// not matched by a rule is blocked (default-deny).
-///
-/// TCP rules are enforced at the bridge ACL level (nftables) and
-/// bypass the HTTP proxy entirely.
 #[derive(Debug, Clone)]
 pub enum NetworkRule {
     /// An HTTP or HTTPS host with optional path prefix, method
@@ -90,23 +87,5 @@ pub enum NetworkRule {
         /// When present, requests matching this rule are counted
         /// against the quota. Exceeded quotas return HTTP 429.
         quota: Option<QuotaConfig>,
-    },
-
-    /// A raw TCP destination (IP address and ports).
-    ///
-    /// TCP rules are enforced by the bridge egress ACL -- traffic
-    /// bypasses the HTTP proxy entirely. The `host` field must be an
-    /// IP address; hostnames are not resolved. Ports are joined with
-    /// commas into a single `destination_port` ACL entry.
-    ///
-    /// Known limitations: IP addresses only (no DNS resolution),
-    /// no port-range syntax.
-    Tcp {
-        /// Destination IP address (IPv4 or IPv6).
-        host: std::net::IpAddr,
-
-        /// Destination TCP ports. Must be non-empty. Each value is a
-        /// single port number; ranges are not yet supported.
-        ports: Vec<u16>,
     },
 }

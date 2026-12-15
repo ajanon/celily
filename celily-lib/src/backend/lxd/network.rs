@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::LxcBackend;
-use super::acl::{self, NetworkAcl, NetworkAclRule, rule_to_cli_args};
+use super::acl::NetworkAcl;
 use super::bridge::LxdBridge;
 use crate::backend::{BridgeGuard, BridgeSubnet, CreateBridgeParams, NetworkBackend};
 use crate::command::{AsyncCommandExt, CommandError, CommandExt};
@@ -79,17 +79,6 @@ impl LxcBackend {
             .await
     }
 
-    pub(crate) async fn add_acl_rule(
-        &self,
-        acl: &str,
-        rule: &NetworkAclRule,
-    ) -> Result<(), CommandError> {
-        let cli_args = rule_to_cli_args(rule);
-        let mut args = vec!["network", "acl", "rule", "add", acl];
-        args.extend(cli_args.iter().map(|s| s.as_str()));
-        self.lxc_command_async().args(&args).run().await
-    }
-
     pub(crate) fn delete_acl(&self, name: &str) -> Result<(), CommandError> {
         self.lxc_command()
             .args(["network", "acl", "delete", name])
@@ -138,21 +127,12 @@ impl NetworkBackend for LxcBackend {
         let bridge = LxdBridge::create(Arc::clone(&lxd), name, params.keep).await?;
 
         let subnet = bridge.get_subnet().await?;
-        let acl_rules = acl::build_rules_from_params(params);
 
         // RAII guard for the ACL -- any failure from here on destroys
         // both the ACL and the bridge (in that order).
         let acl = NetworkAcl::create(Arc::clone(&lxd), name, params.keep).await?;
 
-        // Add ACL rules and set dnsmasq in parallel. Both are
-        // independent -- rules mutate the ACL, dnsmasq mutates the bridge.
-        let (acl_result, dnsmasq_result) = tokio::join!(
-            acl.add_rules(&acl_rules),
-            bridge.set_raw_dnsmasq(DNSMASQ_CONFIG)
-        );
-        acl_result?;
-        dnsmasq_result?;
-
+        bridge.set_raw_dnsmasq(DNSMASQ_CONFIG).await?;
         bridge.set_default_egress_reject().await?;
         bridge.attach_acl(&acl.name).await?;
 
