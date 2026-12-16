@@ -276,11 +276,8 @@ impl crate::backend::InstanceBackend for LxcBackend {
         uid: u32,
         gid: u32,
     ) -> Result<(), Self::Error> {
-        use tokio::io::AsyncWriteExt;
-
         let dest = format!("{name}/{path}");
-        let mut child = self
-            .lxc_project_command_async()
+        self.lxc_project_command_async()
             .args([
                 "file",
                 "push",
@@ -294,34 +291,8 @@ impl crate::backend::InstanceBackend for LxcBackend {
                 "--gid",
                 &gid.to_string(),
             ])
-            .stdin(std::process::Stdio::piped())
-            // lxc's progress output: celily's stdout is the command's.
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .map_err(CommandError::Io)?;
-
-        child
-            .stdin
-            .take()
-            .ok_or_else(|| {
-                CommandError::Io(std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "stdin pipe failed",
-                ))
-            })?
-            .write_all(content)
+            .run_with_stdin(content)
             .await
-            .map_err(CommandError::Io)?;
-
-        let status = child.wait().await.map_err(CommandError::Io)?;
-        if !status.success() {
-            return Err(CommandError::NonZero {
-                argv: format!("{} file push ... {dest}", self.daemon.binary()),
-                code: status.code(),
-                stderr: None,
-            });
-        }
-        Ok(())
     }
 }
 
