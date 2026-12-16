@@ -6,6 +6,8 @@ use clap_complete::Shell;
 
 #[derive(Parser)]
 #[command(about = "Launch an ephemeral LXD container for running commands")]
+// Flags are bools.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Args {
     /// Image name to launch [default from config, then "celily"]
     #[arg(long)]
