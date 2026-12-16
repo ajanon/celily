@@ -25,6 +25,10 @@ use crate::git_remote::SandboxRemote;
 
 /// Top-level application logic: load config, resolve context, build
 /// the isolated environment via the library, then run the command.
+#[expect(
+    clippy::too_many_lines,
+    reason = "every step of a run in one place, to split with resolve_context"
+)]
 async fn run() -> anyhow::Result<i32> {
     // stdout belongs to the command: piped output (e.g. JSONL) must not
     // carry celily's own messages.

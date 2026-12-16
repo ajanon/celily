@@ -36,6 +36,7 @@ cargo check          # fast type/borrow check, no codegen
 cargo build          # debug build
 cargo build --release
 cargo test           # run unit tests
+cargo +stable clippy --workspace --all-targets -- -D warnings  # as CI
 ```
 
 ## Exploring the codebase

@@ -46,5 +46,11 @@ jobs:
           rustup component add rustfmt
       - name: Check formatting
         run: cargo fmt --check
+      # Stable: pedantic lints land on nightly first, and would fail
+      # unrelated pull requests the day they do.
+      - name: Install Rust stable with clippy
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Lint
+        run: cargo +stable clippy --workspace --all-targets -- -D warnings
       - name: Build and test
         run: cargo test
