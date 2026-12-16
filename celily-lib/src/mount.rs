@@ -1,9 +1,8 @@
 use std::path::PathBuf;
 
 /// Access mode for a bind-mount.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, strum::EnumString, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[strum(serialize_all = "lowercase")]
 pub enum AccessMode {
     /// Read-only access (the default).
     #[default]
