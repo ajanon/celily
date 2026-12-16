@@ -54,6 +54,11 @@ pub struct RunContext {
 ///
 /// Validates all mount sources against `allowed_dirs`/`allowed_files`,
 /// the forbidden-path list, and the `$HOME` boundary before returning.
+#[expect(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    reason = "resolves every setting in one place, to split per concern"
+)]
 pub fn resolve_context(
     args: &Args,
     cfg: &Config,

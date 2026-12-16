@@ -49,6 +49,10 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
         &self.config.name
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "includes the systemd wait, which belongs in distro code"
+    )]
     pub async fn start(self) -> Result<Instance<IB, Running<IB>>, InstanceError<IB::Error>> {
         self.backend
             .start(&self.config.name)

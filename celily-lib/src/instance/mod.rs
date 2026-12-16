@@ -108,6 +108,10 @@ impl SystemState {
 ///
 /// All fields are set at prepare time and do not change across states.
 /// Bundled to eliminate copy-paste in state transitions.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "celily always sets keep to !ephemeral"
+)]
 pub(crate) struct LaunchConfig {
     pub(crate) image: String,
     pub(crate) name: String,

@@ -48,6 +48,10 @@ pub enum Device {
 
 /// Parameters for creating an instance.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "vm duplicates InstanceKind, and secure_boot only applies to VMs"
+)]
 pub struct InstanceConfig {
     pub image: String,
     pub ephemeral: bool,
@@ -108,6 +112,10 @@ pub trait InstanceBackend: Send + Sync {
     ) -> Result<(), Self::Error>;
 
     /// Execute a command inside the instance, returning the exit code.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "home and proxy_url are proxy env policy, which belongs in Running::exec"
+    )]
     async fn exec(
         &self,
         name: &str,
