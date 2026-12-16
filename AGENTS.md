@@ -56,10 +56,10 @@ points:
 
 ## Key conventions
 
-**Error handling**: `InstanceGuard` uses its own `Error` / `Result` types (via
-`thiserror`). The `Instance` type-state API and `NetworkIsolation` use
-`anyhow::Result` -- the library's external-facing API returns `anyhow`. Binaries
-also use `anyhow` and convert guard-level errors via `?`.
+**Error handling**: the library returns `thiserror` enums: `InstanceError`
+(generic over the backend's error type), `NetworkError`, `ProxelarError`,
+`RelayError`, `SecretError`, `CommandError`. The binary uses `anyhow` (and
+`ConfigError` for config files), converting library errors via `?`.
 
 **Backend abstraction**: the `InstanceBackend` trait (in
 `celily-lib/src/backend/mod.rs`) abstracts over LXD and Incus. `LxcBackend`
@@ -183,9 +183,11 @@ list order):
 - Nested tables (`backend`, `limits`, `network`, `worktree`): merged
   field-by-field with scalar override rules.
 
-If you add a new config field, add the merge logic in the appropriate
-sub-module's `merge()` function or it will silently never take effect past the
-first fragment.
+`Config` and its nested tables derive `merge::Merge`. The struct-level strategy,
+`overwrite_some`, is the scalar rule above and takes `Option` fields only. A new
+list, map or nested table needs its own `#[merge(strategy = ...)]`
+(`::merge::vec::append`, `::merge::hashmap::overwrite`, `Merge::merge`): without
+one, it does not compile.
 
 **Boolean fields that default to true**: Use `Option<bool>`, merged with
 `later_field.or(earlier_field)`, and resolve the default where it is consumed

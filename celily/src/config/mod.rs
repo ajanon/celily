@@ -119,13 +119,12 @@ pub struct Config {
     /// opt in, `false` to explicitly disable.
     pub mount_project: Option<bool>,
     /// Inline scripts run as the container user before the main command
-    /// (or `bash --login`). Each fragment sets at most one; merging
+    /// (or `sh -l`). Each fragment sets at most one; merging
     /// appends them, so they run in the order the profile lists its
     /// fragments. The first failure aborts the run.
     /// Shebang-aware: each is written to a temp file and executed, so
     /// `#!/usr/bin/env python3` works. The same environment variables as
-    /// the main command are set, plus `CELILY_USER`, `CELILY_UID`,
-    /// `CELILY_GID`, `CELILY_HOME`. Empty string or whitespace-only is
+    /// the main command are set. Empty string or whitespace-only is
     /// treated as not set.
     #[serde(deserialize_with = "deserialize_pre_run")]
     #[merge(strategy = ::merge::vec::append)]
