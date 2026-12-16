@@ -5,6 +5,36 @@ use anyhow::{Context, Result, bail};
 use super::{Forbidden, canonicalize_in_home};
 use crate::util::is_under_or_eq;
 
+/// Paths no mount may expose, whatever the allowlists say. `home` is
+/// canonical. Missing paths are skipped: no `~/.ssh`, nothing to protect.
+pub fn forbidden_mounts(home: &Path, config_dir: &Path) -> Result<Vec<Forbidden>> {
+    let config = config_dir.canonicalize().with_context(|| {
+        format!(
+            "cannot canonicalize config directory {}",
+            config_dir.display()
+        )
+    })?;
+    let mut forbidden = vec![
+        Forbidden::exact(home.to_path_buf(), "$HOME"),
+        Forbidden::exact(config.clone(), "~/.config"),
+    ];
+    if let Ok(local) = home.join(".local").canonicalize() {
+        if let Ok(local_share) = local.join("share").canonicalize() {
+            forbidden.push(Forbidden::exact(local_share, "~/.local/share"));
+        }
+        forbidden.push(Forbidden::exact(local, "~/.local"));
+    }
+    forbidden.extend(Forbidden::under(&config, "celily", "~/.config/celily"));
+    forbidden.extend(Forbidden::under(home, ".ssh", "~/.ssh"));
+    forbidden.extend(Forbidden::under(home, ".gnupg", "~/.gnupg"));
+    forbidden.extend(Forbidden::under(
+        home,
+        ".local/share/keyrings",
+        "~/.local/share/keyrings",
+    ));
+    Ok(forbidden)
+}
+
 /// Validate that a mount source is authorized before binding it into the
 /// container.
 ///
@@ -80,264 +110,104 @@ pub fn validate_mount_source(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
+    /// The real list, on a home that has every forbidden path, all of
+    /// them allowlisted: only the forbidden list can refuse.
     #[test]
-    fn validate_rejects_forbidden_paths() {
+    fn forbidden_mounts_win_over_the_allowlist() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join("home");
-        let config = home.join(".config");
-        let celily_dir = config.join("celily");
-        let nvim_dir = config.join("nvim");
-        let projects_dir = home.join("Projects");
-        let ssh_dir = home.join(".ssh");
-        let gnupg_dir = home.join(".gnupg");
-        let local_dir = home.join(".local");
-        let local_share_dir = local_dir.join("share");
-        let keyrings_dir = local_share_dir.join("keyrings");
-        let local_bin_dir = local_dir.join("bin");
-        let local_share_apps_dir = local_share_dir.join("applications");
+        let home = tmp.path().canonicalize().unwrap();
+        let dirs = [
+            "",
+            ".config",
+            ".config/celily",
+            ".config/nvim",
+            ".ssh",
+            ".gnupg",
+            ".local",
+            ".local/bin",
+            ".local/share",
+            ".local/share/applications",
+            ".local/share/keyrings",
+            "Projects",
+        ];
+        let files = [
+            ".config/celily/profiles.toml",
+            ".ssh/id_ed25519",
+            ".gnupg/pubring.kbx",
+            ".local/share/keyrings/login.keyring",
+        ];
+        for dir in dirs {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        for file in files {
+            fs::write(home.join(file), "").unwrap();
+        }
+        // Canonical: home.join("") ends with a slash.
+        let allowed_dirs: Vec<_> = dirs
+            .iter()
+            .map(|dir| home.join(dir).canonicalize().unwrap())
+            .collect();
+        let allowed_files: Vec<_> = files.iter().map(|file| home.join(file)).collect();
+        let forbidden = forbidden_mounts(&home, &home.join(".config")).unwrap();
 
-        std::fs::create_dir_all(home.join("Projects")).unwrap();
-        std::fs::create_dir_all(&config).unwrap();
-        std::fs::create_dir_all(&celily_dir).unwrap();
-        std::fs::write(celily_dir.join("profiles.toml"), "").unwrap();
-        std::fs::create_dir_all(&nvim_dir).unwrap();
-        std::fs::create_dir_all(&projects_dir).unwrap();
-        std::fs::create_dir_all(&ssh_dir).unwrap();
-        std::fs::write(ssh_dir.join("id_rsa"), "fake-key").unwrap();
-        std::fs::create_dir_all(&gnupg_dir).unwrap();
-        std::fs::write(gnupg_dir.join("secring.gpg"), "fake-gpg").unwrap();
-        std::fs::create_dir_all(&keyrings_dir).unwrap();
-        std::fs::write(keyrings_dir.join("login.keyring"), "fake-keyring").unwrap();
-        std::fs::create_dir_all(&local_bin_dir).unwrap();
-        std::fs::create_dir_all(&local_share_apps_dir).unwrap();
-
-        let canon_home = canonic_path(&home);
-        let canon_config = canonic_path(&config);
-
-        let forbidden = vec![
-            Forbidden::exact(canon_home.clone(), "$HOME"),
-            Forbidden::exact(canon_config.clone(), "~/.config"),
-            Forbidden::exact(canonic_path(&local_dir), "~/.local"),
-            Forbidden::exact(canonic_path(&local_share_dir), "~/.local/share"),
-            Forbidden::under(&canon_config, "celily", "~/.config/celily").unwrap(),
-            Forbidden::under(&canon_home, ".ssh", "~/.ssh").unwrap(),
-            Forbidden::under(&canon_home, ".gnupg", "~/.gnupg").unwrap(),
-            Forbidden::under(
-                &canon_home,
+        let cases = [
+            ("", Some("$HOME is forbidden")),
+            (".config", Some("~/.config is forbidden")),
+            (".config/nvim", None),
+            (".config/celily", Some("under ~/.config/celily")),
+            (
+                ".config/celily/profiles.toml",
+                Some("under ~/.config/celily"),
+            ),
+            (".ssh", Some("under ~/.ssh")),
+            (".ssh/id_ed25519", Some("under ~/.ssh")),
+            (".gnupg", Some("under ~/.gnupg")),
+            (".gnupg/pubring.kbx", Some("under ~/.gnupg")),
+            (".local", Some("~/.local is forbidden")),
+            (".local/bin", None),
+            (".local/share", Some("~/.local/share is forbidden")),
+            (".local/share/applications", None),
+            (
                 ".local/share/keyrings",
-                "~/.local/share/keyrings",
-            )
-            .unwrap(),
+                Some("under ~/.local/share/keyrings"),
+            ),
+            (
+                ".local/share/keyrings/login.keyring",
+                Some("under ~/.local/share/keyrings"),
+            ),
+            ("Projects", None),
         ];
-
-        // The allowlist includes blocked paths to verify that the forbidden
-        // list takes priority - these are all hard-blocked regardless.
-        let canon_allowed = vec![
-            canonic_path(&projects_dir),
-            canonic_path(&nvim_dir),
-            canonic_path(&local_bin_dir),
-            canonic_path(&local_share_apps_dir),
-            canonic_path(&config),
-            canonic_path(&celily_dir),
-            canonic_path(&ssh_dir),
-            canonic_path(&gnupg_dir),
-            canonic_path(&local_dir),
-            canonic_path(&local_share_dir),
-            canonic_path(&keyrings_dir),
-        ];
-        let empty_files: Vec<PathBuf> = vec![];
-
-        // Reject $HOME directly
-        let err =
-            validate_mount_source(&home, &canon_home, &forbidden, &canon_allowed, &empty_files)
-                .unwrap_err();
-        assert!(format!("{err:#}").contains("$HOME is forbidden"));
-
-        // Reject ~/.config directly
-        let err = validate_mount_source(
-            &config,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.config is forbidden"));
-
-        // Reject ~/.config/celily
-        let err = validate_mount_source(
-            &celily_dir,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.config/celily"));
-
-        // Reject anything under ~/.config/celily
-        let err = validate_mount_source(
-            &celily_dir.join("profiles.toml"),
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.config/celily"));
-
-        // Reject ~/.ssh directly
-        let err = validate_mount_source(
-            &ssh_dir,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.ssh"));
-
-        // Reject file under ~/.ssh
-        let err = validate_mount_source(
-            &ssh_dir.join("id_rsa"),
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.ssh"));
-
-        // Reject ~/.gnupg directly
-        let err = validate_mount_source(
-            &gnupg_dir,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.gnupg"));
-
-        // Reject file under ~/.gnupg
-        let err = validate_mount_source(
-            &gnupg_dir.join("secring.gpg"),
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.gnupg"));
-
-        // Reject ~/.local directly
-        let err = validate_mount_source(
-            &local_dir,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.local is forbidden"));
-
-        // Reject ~/.local/share directly
-        let err = validate_mount_source(
-            &local_share_dir,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.local/share is forbidden"));
-
-        // Reject ~/.local/share/keyrings
-        let err = validate_mount_source(
-            &keyrings_dir,
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.local/share/keyrings"));
-
-        // Reject file under ~/.local/share/keyrings
-        let err = validate_mount_source(
-            &keyrings_dir.join("login.keyring"),
-            &canon_home,
-            &forbidden,
-            &canon_allowed,
-            &empty_files,
-        )
-        .unwrap_err();
-        assert!(format!("{err:#}").contains("~/.local/share/keyrings"));
-
-        // ~/.local/bin is NOT blocked - only ~/.local itself is Exact-blocked
-        assert!(
-            validate_mount_source(
-                &local_bin_dir,
-                &canon_home,
+        for (path, refused) in cases {
+            let result = validate_mount_source(
+                &home.join(path),
+                &home,
                 &forbidden,
-                &canon_allowed,
-                &empty_files
-            )
-            .is_ok()
-        );
-
-        // ~/.local/share/applications is NOT blocked - ~/.local/share is
-        // Exact-blocked but children (other than keyrings/) are fine
-        assert!(
-            validate_mount_source(
-                &local_share_apps_dir,
-                &canon_home,
-                &forbidden,
-                &canon_allowed,
-                &empty_files
-            )
-            .is_ok()
-        );
-
-        // ~/.config/nvim is allowed (if in allowlist)
-        assert!(
-            validate_mount_source(
-                &nvim_dir,
-                &canon_home,
-                &forbidden,
-                &canon_allowed,
-                &empty_files
-            )
-            .is_ok()
-        );
-
-        // Regular directory under home is allowed
-        assert!(
-            validate_mount_source(
-                &projects_dir,
-                &canon_home,
-                &forbidden,
-                &canon_allowed,
-                &empty_files
-            )
-            .is_ok()
-        );
-    }
-
-    fn canonic_path(path: &Path) -> PathBuf {
-        path.canonicalize().unwrap()
+                &allowed_dirs,
+                &allowed_files,
+            );
+            match (refused, result) {
+                (None, Ok(_)) => {},
+                (Some(reason), Err(err)) => {
+                    assert!(format!("{err:#}").contains(reason), "{path:?}: {err:#}");
+                },
+                (refused, result) => panic!("{path:?}: expected {refused:?}, got {result:?}"),
+            }
+        }
     }
 
     #[test]
     fn validate_rejects_mounts_containing_a_forbidden_subtree() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = canonic_path(tmp.path());
+        let home = tmp.path().canonicalize().unwrap();
         let dotfiles = home.join("dotfiles");
-        std::fs::create_dir_all(dotfiles.join("ssh")).unwrap();
+        fs::create_dir_all(dotfiles.join("ssh")).unwrap();
+        fs::create_dir_all(home.join(".config")).unwrap();
         std::os::unix::fs::symlink(dotfiles.join("ssh"), home.join(".ssh")).unwrap();
-        let forbidden = vec![Forbidden::under(&home, ".ssh", "~/.ssh").unwrap()];
+        let forbidden = forbidden_mounts(&home, &home.join(".config")).unwrap();
 
         let err = validate_mount_source(
             &dotfiles,

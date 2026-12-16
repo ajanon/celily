@@ -9,8 +9,8 @@ use crate::cli::Args;
 use crate::config::{Config, WorktreeConfig};
 use crate::util::{expand_tilde, git_config, instance_name, is_valid_username};
 use crate::validate::{
-    Forbidden,
     canonicalize_in_home,
+    forbidden_mounts,
     validate_mount_source,
     validate_proxy_connect,
 };
@@ -190,37 +190,7 @@ pub fn resolve_context(
     let canon_allowed_dirs = canonicalize_allowlist("allowed_dirs", allowed_dirs)?;
     let canon_allowed_files = canonicalize_allowlist("allowed_files", allowed_files)?;
 
-    // Build the forbidden-path list once. Paths that do not exist (e.g.
-    // ~/.ssh on a machine without SSH keys) are silently skipped.
-    let config_canon = config_dir.canonicalize().with_context(|| {
-        format!(
-            "cannot canonicalize config directory {}",
-            config_dir.display()
-        )
-    })?;
-    let mut forbidden = vec![
-        Forbidden::exact(home_canon.to_path_buf(), "$HOME"),
-        Forbidden::exact(config_canon.clone(), "~/.config"),
-    ];
-    if let Ok(local_canon) = home_canon.join(".local").canonicalize() {
-        if let Ok(local_share_canon) = local_canon.join("share").canonicalize() {
-            forbidden.push(Forbidden::exact(local_share_canon, "~/.local/share"));
-        }
-        forbidden.push(Forbidden::exact(local_canon, "~/.local"));
-    }
-    forbidden.extend(Forbidden::under(
-        &config_canon,
-        "celily",
-        "~/.config/celily",
-    ));
-    forbidden.extend(Forbidden::under(home_canon, ".ssh", "~/.ssh"));
-    forbidden.extend(Forbidden::under(home_canon, ".gnupg", "~/.gnupg"));
-    forbidden.extend(Forbidden::under(
-        home_canon,
-        ".local/share/keyrings",
-        "~/.local/share/keyrings",
-    ));
-
+    let forbidden = forbidden_mounts(home_canon, config_dir)?;
     for mount in &mut mounts {
         let canonical = validate_mount_source(
             &mount.source,

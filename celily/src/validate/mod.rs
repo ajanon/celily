@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-pub use self::mount::validate_mount_source;
+pub use self::mount::{forbidden_mounts, validate_mount_source};
 pub use self::proxy::validate_proxy_connect;
 pub use self::worktree::validate_worktree_preconditions;
 use crate::util::is_under_or_eq;
