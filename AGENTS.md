@@ -205,14 +205,15 @@ only has to set `distro` (`Config::load_profile`). If you add a validation rule,
 call it in `Config::load_file` (for per-fragment checks) or in
 `Config::load_profile` (for checks on the merged result).
 
-**Mounts**: tilde expansion (`expand_host_tilde` / `expand_container_tilde`)
-happens before `validate_mount_source` is called, inside `resolve_context`.
-`validate_mount_source` canonicalizes the path, checks it against the forbidden
-list and allowlists (from `Config`), and returns the canonical form -- the
-original path in the `Mount` struct is replaced with the canonical one. Sources
-and allowlist entries are canonicalized with `canonicalize_in_home`, which
-refuses any symlink under `$HOME` on the way: a sandbox with RW access to a
-directory could otherwise swap an entry for a symlink before the next run.
+**Mounts**: tilde expansion (`expand_tilde`, against the host's home for
+sources, the container's for targets) happens before `validate_mount_source` is
+called, inside `resolve_context`. `validate_mount_source` canonicalizes the
+path, checks it against the forbidden list and allowlists (from `Config`), and
+returns the canonical form -- the original path in the `Mount` struct is
+replaced with the canonical one. Sources and allowlist entries are canonicalized
+with `canonicalize_in_home`, which refuses any symlink under `$HOME` on the way:
+a sandbox with RW access to a directory could otherwise swap an entry for a
+symlink before the next run.
 
 **Mount validation security model** (`validate_mount_source` in
 `celily/src/validate.rs`):

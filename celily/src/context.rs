@@ -8,13 +8,7 @@ use celily_lib::{AccessMode, Device, InstanceKind, Mount, NetworkRule};
 
 use crate::cli::Args;
 use crate::config::{Config, WorktreeConfig};
-use crate::util::{
-    expand_container_tilde,
-    expand_host_tilde,
-    git_config,
-    instance_name,
-    is_valid_username,
-};
+use crate::util::{expand_tilde, git_config, instance_name, is_valid_username};
 use crate::validate::{
     Forbidden,
     canonicalize_in_home,
@@ -123,7 +117,7 @@ pub fn resolve_context(
         .or_else(|| cfg.project_target.clone())
         .unwrap_or_else(|| "~/project".to_string());
 
-    let project_target = expand_container_tilde(Path::new(&project_target_str), &container_home);
+    let project_target = expand_tilde(Path::new(&project_target_str), &container_home);
 
     // --- Worktree / read-only / mount-project resolution ---
     let worktree_enabled = args.worktree.is_some();
@@ -160,13 +154,13 @@ pub fn resolve_context(
     }
 
     mounts.extend(cfg.mounts.iter().map(|m| Mount {
-        source: expand_host_tilde(&m.source, home),
-        target: expand_container_tilde(&m.target, &container_home),
+        source: expand_tilde(&m.source, home),
+        target: expand_tilde(&m.target, &container_home),
         access: m.access,
     }));
     mounts.extend(args.cli_mounts.iter().map(|m| Mount {
-        source: expand_host_tilde(&m.source, home),
-        target: expand_container_tilde(&m.target, &container_home),
+        source: expand_tilde(&m.source, home),
+        target: expand_tilde(&m.target, &container_home),
         access: m.access,
     }));
 
@@ -177,7 +171,7 @@ pub fn resolve_context(
     let canonicalize_allowlist = |key: &str, entries: &[PathBuf]| -> Result<Vec<PathBuf>> {
         let mut canonical = Vec::new();
         for entry in entries {
-            let entry = expand_host_tilde(entry, home);
+            let entry = expand_tilde(entry, home);
             if !entry.exists() {
                 tracing::warn!(
                     "{key} entry '{}' skipped: missing or inaccessible",
@@ -316,7 +310,7 @@ pub fn resolve_context(
     }
     extra_devices.extend(cfg.volumes.iter().map(|volume| Device::Volume {
         name: volume.name.clone(),
-        target: expand_container_tilde(&volume.target, &container_home),
+        target: expand_tilde(&volume.target, &container_home),
         access: volume.access,
     }));
 
