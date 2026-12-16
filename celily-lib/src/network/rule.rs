@@ -11,7 +11,7 @@ pub struct QuotaConfig {
     /// Maximum number of HTTP requests allowed in the time window.
     pub max_requests: u64,
 
-    /// Time window duration. Must be at least one second.
+    /// Time window duration: a whole number of seconds, at least one.
     pub window: Duration,
 }
 
