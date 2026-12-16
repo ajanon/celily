@@ -17,11 +17,10 @@ A Cargo workspace with two binaries and a shared library:
   opens a shell or runs the configured command with the given arguments.
   Daily-use tool.
 - **`celily-lib`** -- shared types and logic used by `celily`.
-- **`celily-relay`** -- guest-side relays, one service per process: `dns` passes
-  UDP queries in the instance to celily's DNS filter, framed as over TCP; `tcp`
-  passes each TCP connection on, byte for byte. Both reach celily over a mounted
-  unix socket. Std only, no unsafe code: keep it that way (a static build for
-  any guest, nothing to audit). Tests may use dev-dependencies.
+- **`celily-relay`** -- guest-side relay: `tcp` passes each TCP connection in
+  the instance on to celily, byte for byte, over a mounted unix socket. Std
+  only, no unsafe code: keep it that way (a static build for any guest, nothing
+  to audit). Tests may use dev-dependencies.
 
 Images are built externally (a bash script, `lxc publish`, or any automation
 tool) and pointed at via the `image` config key. There is no image builder in
