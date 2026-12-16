@@ -6,11 +6,9 @@ use crate::command::{AsyncCommandExt, CommandError};
 /// LXC-family backend -- spawns the `lxc` or `incus` CLI for all operations.
 ///
 /// The [`lxd`](Self::lxd) and [`incus`](Self::incus) constructors select the
-/// daemon. `remote` and `project` scope all invocations, `pool` holds the
-/// root disk.
+/// daemon. `project` scopes all invocations, `pool` holds the root disk.
 #[derive(Debug, Clone)]
 pub struct LxcBackend {
-    pub remote: Option<String>,
     pub project: Option<String>,
     pub pool: String,
     daemon: Daemon,
@@ -53,7 +51,6 @@ impl LxcBackend {
     /// Backend targeting the LXD daemon.
     pub fn lxd() -> Self {
         Self {
-            remote: None,
             project: None,
             pool: "default".into(),
             daemon: Daemon::Lxd,
@@ -63,16 +60,10 @@ impl LxcBackend {
     /// Backend targeting the Incus daemon.
     pub fn incus() -> Self {
         Self {
-            remote: None,
             project: None,
             pool: "default".into(),
             daemon: Daemon::Incus,
         }
-    }
-
-    /// Convenience alias for [`lxd`](Self::lxd).
-    pub fn new() -> Self {
-        Self::lxd()
     }
 
     /// Ensure the configured LXD project exists, using one that does.
@@ -134,9 +125,6 @@ impl LxcBackend {
         if let Some(ref project) = self.project {
             cmd.args(["--project", project]);
         }
-        if let Some(ref remote) = self.remote {
-            cmd.args(["--remote", remote]);
-        }
         cmd
     }
 
@@ -145,9 +133,6 @@ impl LxcBackend {
         let mut cmd = tokio::process::Command::new(self.daemon.binary());
         if let Some(ref project) = self.project {
             cmd.args(["--project", project]);
-        }
-        if let Some(ref remote) = self.remote {
-            cmd.args(["--remote", remote]);
         }
         cmd
     }
