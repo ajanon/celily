@@ -165,14 +165,15 @@ async fn run() -> anyhow::Result<i32> {
     // non-empty. The first failure aborts the run. Off the command's stdin
     // and stdout: a consumer's first input or a JSONL stream stays intact.
     for script in &cfg.pre_run {
-        let wrapper = format!(
-            "cat > /tmp/celily-pre-run <<'CELILY_EOF'\n{script}\nCELILY_EOF\nchmod +x \
-             /tmp/celily-pre-run && /tmp/celily-pre-run; rc=$?; rm -f /tmp/celily-pre-run; exit \
-             $rc"
-        );
         let code = running
             .exec(
-                &["sh".into(), "-c".into(), wrapper],
+                &[
+                    "sh".into(),
+                    "-c".into(),
+                    PRE_RUN.into(),
+                    "sh".into(),
+                    script.clone(),
+                ],
                 &env_map,
                 Some(&ctx.project_dir),
                 ExecStdio::Setup,
@@ -258,6 +259,11 @@ async fn run() -> anyhow::Result<i32> {
     Ok(code)
 }
 
+/// Runs the `pre_run` script given as `$1`: from a file, for its shebang. An
+/// argument, not a heredoc, so that no line of the script can end it.
+const PRE_RUN: &str = "f=$(mktemp) && printf '%s\\n' \"$1\" > \"$f\" && chmod +x \"$f\" && \
+                       \"$f\"; rc=$?; rm -f \"$f\"; exit $rc";
+
 /// The `celily-relay` binary, run in the instance: the one next to celily's
 /// own (symlinks resolved), as cargo builds them. Opened, not read: its bytes
 /// are only needed while the instance starts, to push it.
@@ -279,5 +285,25 @@ async fn main() {
             tracing::error!("{:#}", e);
             std::process::exit(1);
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    /// The script keeps its shebang, and its own heredoc: the delimiter the
+    /// wrapper's used to be.
+    #[test]
+    fn pre_run_runs_the_whole_script() {
+        let script = "#!/bin/sh\ncat <<'CELILY_EOF'\ninner\nCELILY_EOF\nexit 3";
+        let out = Command::new("sh")
+            .args(["-c", PRE_RUN, "sh", script])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "inner\n");
+        assert_eq!(out.status.code(), Some(3));
     }
 }
