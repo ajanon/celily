@@ -21,18 +21,13 @@ pub fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Return true if `path` is equal to `parent` or is a proper descendant of it
-/// (i.e. `path.starts_with(parent)` and the remainder after stripping the
-/// parent is non-empty).
+/// Return true if `path` is equal to `parent` or is a descendant of it,
+/// whole components only: `/ab` is not under `/a`.
 ///
 /// Does not resolve symlinks - canonical paths should be used if symlinks
 /// are a concern.
 pub fn is_under_or_eq(path: &Path, parent: &Path) -> bool {
-    path == parent
-        || path.starts_with(parent)
-            && path
-                .strip_prefix(parent)
-                .is_ok_and(|r| !r.as_os_str().is_empty())
+    path.starts_with(parent)
 }
 
 #[cfg(test)]
