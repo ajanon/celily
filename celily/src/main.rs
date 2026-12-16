@@ -129,7 +129,7 @@ async fn run() -> anyhow::Result<i32> {
         .unwrap_or_else(|| "default".to_string());
 
     let prepared = Instance::prepare()
-        .instance_backend(Arc::new(lxc))
+        .backend(Arc::new(lxc))
         .image(ctx.image.clone())
         .name(ctx.name.clone())
         .kind(ctx.kind)

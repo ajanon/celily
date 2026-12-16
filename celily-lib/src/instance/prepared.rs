@@ -38,7 +38,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
     #[builder(finish_fn = build)]
     #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
     pub fn prepare(
-        instance_backend: Arc<IB>,
+        backend: Arc<IB>,
         image: String,
         name: Option<String>,
         #[builder(default)] kind: InstanceKind,
@@ -92,7 +92,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         };
 
         Self {
-            instance_backend,
+            backend,
             secret_provider,
             config,
             state: Prepared,
@@ -157,7 +157,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             description: self.config.description.clone(),
         };
 
-        self.instance_backend
+        self.backend
             .create(&self.config.name, &instance_config)
             .await
             .map_err(|e| InstanceError::backend("failed to create instance", e))?;
@@ -165,7 +165,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         // RAII guard -- any failure from here on deletes the instance.
         let guard = InstanceGuard::new(
             self.config.name.clone(),
-            Arc::clone(&self.instance_backend),
+            Arc::clone(&self.backend),
             self.config.keep,
         );
 
@@ -173,7 +173,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             NetworkIsolation::setup(&self.config.network, self.secret_provider.as_deref()).await?;
 
         Ok(Instance {
-            instance_backend: self.instance_backend,
+            backend: self.backend,
             secret_provider: self.secret_provider,
             config: self.config,
             state: Initialized {
@@ -208,7 +208,7 @@ mod tests {
 
     fn instance(kind: InstanceKind, mounts: Vec<Mount>) -> Instance<MockInstanceBackend, Prepared> {
         Instance {
-            instance_backend: Arc::new(MockInstanceBackend::new()),
+            backend: Arc::new(MockInstanceBackend::new()),
             secret_provider: None,
             config: LaunchConfig {
                 image: "celily".into(),

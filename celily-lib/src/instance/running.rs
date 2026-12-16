@@ -43,7 +43,7 @@ impl<IB: InstanceBackend> Instance<IB, Running<IB>> {
         let cwd = cwd.unwrap_or(&self.config.container_home);
 
         let code = self
-            .instance_backend
+            .backend
             .exec(
                 &self.config.name,
                 command,
@@ -67,7 +67,7 @@ impl<IB: InstanceBackend> Instance<IB, Running<IB>> {
     /// program, e.g. git's `ext::` transport.
     #[must_use]
     pub fn exec_argv(&self, command: &[String], cwd: &Path) -> Vec<OsString> {
-        self.instance_backend.exec_argv(
+        self.backend.exec_argv(
             &self.config.name,
             command,
             &[("HOME", self.config.container_home.as_os_str())],
