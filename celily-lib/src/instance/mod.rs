@@ -137,7 +137,7 @@ pub(crate) struct LaunchConfig {
 // ---------------------------------------------------------------------------
 
 pub struct Instance<IB: InstanceBackend, S = Prepared> {
-    pub(crate) instance_backend: Arc<IB>,
+    pub(crate) backend: Arc<IB>,
     pub(crate) secret_provider: Option<Box<dyn SecretProvider<Error = SecretError>>>,
     pub(crate) config: LaunchConfig,
     pub(crate) state: S,

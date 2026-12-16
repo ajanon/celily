@@ -50,7 +50,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
     }
 
     pub async fn start(self) -> Result<Instance<IB, Running<IB>>, InstanceError<IB::Error>> {
-        self.instance_backend
+        self.backend
             .start(&self.config.name)
             .await
             .map_err(|e| InstanceError::backend("failed to start instance", e))?;
@@ -58,7 +58,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
         let mut ready = false;
         for attempt in 0..60 {
             match self
-                .instance_backend
+                .backend
                 .exec_stdout(&self.config.name, &["systemctl", "is-system-running"])
                 .await
             {
@@ -91,7 +91,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
             "{}/mitm-ca-cert.pem",
             self.config.distro.ca_cert_anchors_dir(),
         );
-        self.instance_backend
+        self.backend
             .write_file(
                 &self.config.name,
                 self.state.ca_cert.as_bytes(),
@@ -103,7 +103,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
             .await
             .map_err(|e| InstanceError::backend("failed to push CA cert", e))?;
 
-        self.instance_backend
+        self.backend
             .exec_stdout(
                 &self.config.name,
                 &[self.config.distro.rebuild_trust_store_command()],
@@ -139,7 +139,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
                     "{}:{}",
                     self.config.container_uid, self.config.container_gid
                 );
-                self.instance_backend
+                self.backend
                     .exec_stdout(
                         &self.config.name,
                         &["chown", &owner, &parent.display().to_string()],
@@ -150,7 +150,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
         }
 
         Ok(Instance {
-            instance_backend: self.instance_backend,
+            backend: self.backend,
             secret_provider: self.secret_provider,
             config: self.config,
             state: Running {
@@ -173,7 +173,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
             target: SOCKETS_DIR.into(),
             access: AccessMode::ReadOnly,
         };
-        self.instance_backend
+        self.backend
             .add_device(&self.config.name, SOCKETS_DEVICE, &sockets)
             .await
             .map_err(|e| InstanceError::backend("failed to mount celily's sockets", e))
@@ -191,7 +191,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
                     source,
                 })
             })?;
-        self.instance_backend
+        self.backend
             .write_file(&self.config.name, &relay, RELAY_PATH, "0755", 0, 0)
             .await
             .map_err(|e| InstanceError::backend("failed to push celily-relay", e))
@@ -201,7 +201,7 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
     async fn start_relay(&self) -> Result<Relay, InstanceError<IB::Error>> {
         // Ceiling: the HTTP relay needs no privilege, but nobody (65534) is
         // shared with the image's daemons. Upgrade path: a uid of its own.
-        let argv = self.instance_backend.exec_argv(
+        let argv = self.backend.exec_argv(
             &self.config.name,
             &[
                 RELAY_PATH.into(),
