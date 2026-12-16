@@ -2,7 +2,7 @@
 //! end of the target socket on the other, stdin held open.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream, UdpSocket};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, Command, ExitStatus, Stdio};
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-/// How long a test waits for a frame, a datagram, or the relay's exit.
+/// How long a test waits for a read, or for the relay's exit.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The relay's `service`, with its target at `socket`.
@@ -40,62 +40,6 @@ fn listening(stderr: &mut impl BufRead) -> Result<SocketAddr, String> {
     }
 }
 
-struct Relay {
-    child: Child,
-    stdin: ChildStdin,
-    address: SocketAddr,
-    /// celily's end of the relay's connection.
-    stream: UnixStream,
-    /// Kept open: the relay reports its exit error there.
-    _stderr: BufReader<ChildStderr>,
-    _dir: TempDir,
-}
-
-/// Starts the relay's `dns` service on an ephemeral port, once it is
-/// listening, and takes its connection.
-fn relay() -> Relay {
-    let dir = TempDir::new().unwrap();
-    let socket = dir.path().join("dns.sock");
-    let listener = UnixListener::bind(&socket).unwrap();
-    let (mut child, mut stderr) = spawn("dns", &socket);
-    let address = listening(&mut stderr).unwrap();
-    // It connects before it says it listens: no wait.
-    listener.set_nonblocking(true).unwrap();
-    let (stream, _) = listener.accept().expect("connected before listening");
-    stream.set_nonblocking(false).unwrap();
-    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
-    Relay {
-        stdin: child.stdin.take().unwrap(),
-        child,
-        address,
-        stream,
-        _stderr: stderr,
-        _dir: dir,
-    }
-}
-
-/// A DNS header with `id` and nothing else set, then `body`. The relay reads
-/// the ID only, so the rest need not be DNS.
-fn message(id: [u8; 2], body: &[u8]) -> Vec<u8> {
-    let mut message = id.to_vec();
-    message.resize(12, 0);
-    message.extend_from_slice(body);
-    message
-}
-
-fn read_frame(input: &mut impl Read) -> Vec<u8> {
-    let mut prefix = [0; 2];
-    input.read_exact(&mut prefix).unwrap();
-    let mut message = vec![0; usize::from(u16::from_be_bytes(prefix))];
-    input.read_exact(&mut message).unwrap();
-    message
-}
-
-fn write_frame(output: &mut impl Write, message: &[u8]) {
-    let prefix = u16::try_from(message.len()).unwrap().to_be_bytes();
-    output.write_all(&[&prefix, message].concat()).unwrap();
-}
-
 /// The relay's exit status. Kills it and fails the test after `TIMEOUT`.
 fn exit_status(child: &mut Child) -> ExitStatus {
     let deadline = Instant::now() + TIMEOUT;
@@ -109,89 +53,6 @@ fn exit_status(child: &mut Child) -> ExitStatus {
         }
         thread::sleep(Duration::from_millis(10));
     }
-}
-
-fn client() -> UdpSocket {
-    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
-    socket
-}
-
-fn receive(client: &UdpSocket) -> (Vec<u8>, SocketAddr) {
-    let mut buffer = [0; 512];
-    let (len, from) = client.recv_from(&mut buffer).unwrap();
-    (buffer[..len].to_vec(), from)
-}
-
-#[test]
-fn clients_with_the_same_id_get_their_own_answers() {
-    let mut relay = relay();
-    let (first, second) = (client(), client());
-    let id = [0xab, 0xcd];
-
-    // Shorter than a DNS header: dropped.
-    first.send_to(&id, relay.address).unwrap();
-    first
-        .send_to(&message(id, b"first"), relay.address)
-        .unwrap();
-    let first_query = read_frame(&mut relay.stream);
-    second
-        .send_to(&message(id, b"second"), relay.address)
-        .unwrap();
-    let second_query = read_frame(&mut relay.stream);
-    assert_eq!(first_query[2..], message(id, b"first")[2..]);
-    assert_eq!(second_query[2..], message(id, b"second")[2..]);
-    assert_ne!(first_query[..2], second_query[..2]);
-
-    // Not a relay ID in use: dropped.
-    write_frame(&mut relay.stream, &message([0xff, 0xff], b"unknown"));
-    let first_relayed = [first_query[0], first_query[1]];
-    let second_relayed = [second_query[0], second_query[1]];
-    write_frame(
-        &mut relay.stream,
-        &message(second_relayed, b"second answer"),
-    );
-    write_frame(&mut relay.stream, &message(first_relayed, b"first answer"));
-    assert_eq!(
-        receive(&second),
-        (message(id, b"second answer"), relay.address)
-    );
-    assert_eq!(
-        receive(&first),
-        (message(id, b"first answer"), relay.address)
-    );
-
-    // celily closes the connection.
-    relay.stream.shutdown(Shutdown::Both).unwrap();
-    assert!(exit_status(&mut relay.child).success());
-}
-
-#[test]
-fn the_relay_ends_with_its_stdin() {
-    let mut relay = relay();
-    drop(relay.stdin);
-    assert!(exit_status(&mut relay.child).success());
-}
-
-#[test]
-fn a_truncated_frame_is_an_error() {
-    let mut relay = relay();
-    // Announces 12 bytes, sends 1.
-    relay.stream.write_all(&[0, 12, 0xab]).unwrap();
-    relay.stream.shutdown(Shutdown::Write).unwrap();
-    assert_eq!(exit_status(&mut relay.child).code(), Some(1));
-}
-
-#[test]
-fn a_target_nobody_listens_on_is_an_error() {
-    let dir = TempDir::new().unwrap();
-    let socket = dir.path().join("dns.sock");
-
-    let (mut child, mut stderr) = spawn("dns", &socket);
-
-    let error = listening(&mut stderr).unwrap_err();
-    assert!(error.contains(&socket.display().to_string()), "{error}");
-    assert_eq!(exit_status(&mut child).code(), Some(1));
 }
 
 struct Forwarder {
@@ -295,11 +156,9 @@ fn the_forwarder_ends_with_its_stdin() {
 fn other_arguments_are_errors() {
     for args in [
         &[][..],
-        &["dns", "127.0.0.1:0"],
-        &["dns", "127.0.0.1:0", "/run/dns.sock"],
         &["tcp", "127.0.0.1:0"],
         &["tcp", "localhost:0", "unix:/run/http.sock"],
-        &["nope", "127.0.0.1:0", "unix:/run/dns.sock"],
+        &["dns", "127.0.0.1:0", "unix:/run/dns.sock"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_celily-relay"))
             .args(args)

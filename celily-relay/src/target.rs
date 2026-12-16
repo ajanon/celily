@@ -48,15 +48,15 @@ mod tests {
 
     #[test]
     fn a_unix_target_is_a_path() {
-        let target: Target = "unix:/run/celily/sockets/dns.sock".parse().unwrap();
+        let target: Target = "unix:/run/celily/sockets/http.sock".parse().unwrap();
         let Target::Unix(path) = &target;
-        assert_eq!(path.to_str(), Some("/run/celily/sockets/dns.sock"));
-        assert_eq!(target.to_string(), "unix:/run/celily/sockets/dns.sock");
+        assert_eq!(path.to_str(), Some("/run/celily/sockets/http.sock"));
+        assert_eq!(target.to_string(), "unix:/run/celily/sockets/http.sock");
     }
 
     #[test]
     fn other_targets_are_errors() {
-        for target in ["unix:", "/run/dns.sock", "tcp:127.0.0.1:53", "vsock:2:53"] {
+        for target in ["unix:", "/run/http.sock", "tcp:127.0.0.1:80", "vsock:2:80"] {
             assert!(target.parse::<Target>().is_err(), "{target}");
         }
     }
