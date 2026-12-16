@@ -74,11 +74,12 @@ configuration (no LXD calls). Then `.init()?` creates the LXD instance
 with the full `api.InstancePut` JSON document piped on stdin
 (`backend/lxd/payload.rs`: description, config keys, and every device, root disk
 included, in a single create RPC). No `--storage`: the CLI overwrites a stdin
-root device when the flag is passed. This is the one setup call with piped
-stdin; every other setup step keeps stdin `/dev/null`. Network isolation is set
-up after the instance exists. Then `.start()?` boots, waits for systemd, pushes
-the CA cert, rebuilds the trust store, mounts the sockets directory, and starts
-the relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
+root device when the flag is passed. Setup calls keep stdin `/dev/null`, except
+the two that hand `lxc` data on stdin: this one and `write_file`
+(`lxc file push -`, for the CA cert and the relay). Network isolation is set up
+after the instance exists. Then `.start()?` boots, waits for systemd, pushes the
+CA cert, rebuilds the trust store, mounts the sockets directory, and starts the
+relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
 `lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
 (`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
 VM. The VM code paths stay for a later vsock transport. The builder accepts
