@@ -197,8 +197,8 @@ when it cannot inject the MITM certificate into the image.
 This is a hard requirement; there is no way to disable
 network isolation.
 
-Names do not resolve in the instance for now: *celily* runs no DNS
-relay there, and leaves the image's resolver as it is. Clients using
+Names do not resolve in the instance: *celily* runs no DNS there,
+and leaves the image's resolver as it is. Clients using
 the HTTP proxy send it the names they connect to: they do not need to
 resolve them. A *systemd-resolved* in the image says the network is
 down, and lookups fail at once.
@@ -523,7 +523,7 @@ proxy is the only working path to HTTP/HTTPS.
 A CONNECT tunnel through the proxy must carry TLS or HTTP: any other
 tunnel (SSH, for example) is closed, whatever its target.
 
-There is no DNS in the instance for now: no name resolves there,
+There is no DNS in the instance: no name resolves there,
 whatever the rules. The proxy resolves the hosts of allowed requests
 on the host.
 
@@ -532,14 +532,6 @@ Subdomains do not inherit rules from their parent domain.
 For example, allowing *example.com* does not match
 *api.example.com* -- each subdomain must have its own
 allow rule.
-
-*dns\_upstream* = _string_ (optional)
-	Ignored for now: there is no DNS in the instance.
-	The resolver allowed DNS queries are sent to, as _address:port_
-	(e.g. _"192.0.2.53:53"_, _"[2001:db8::53]:53"_): the port is
-	required. Queries go to it over TCP. When absent, the first
-	nameserver of the host's
-	_/etc/resolv.conf_ holding a plain IP address, on port 53.
 
 ## [[network.allow]]
 

@@ -13,9 +13,8 @@ use crate::network::{NetworkIsolation, Relay};
 
 /// Instance booted and ready to run commands.
 pub struct Running<IB: InstanceBackend> {
-    /// The relays (DNS only with DNS on). Declared first: stopped before the
-    /// instance is deleted, their end is not logged as a failure.
-    pub dns_relay: Option<Relay>,
+    /// The relay. Declared first: stopped before the instance is deleted,
+    /// its end is not logged as a failure.
     pub http_relay: Relay,
     /// RAII guard -- deletes the instance on drop (unless keep).
     /// Declared before `isolation` for correct drop order.

@@ -21,7 +21,7 @@ Each environment has no network interface, only its loopback: egress is denied
 by default.
 
 Only HTTP can currently be in the network allowlist. There is no DNS in the
-container for now: clients behind the proxy send it the names they connect to.
+container: clients behind the proxy send it the names they connect to.
 
 Secrets are injected at runtime, and never shared in the environment.
 
@@ -186,10 +186,8 @@ Every invocation gets a per-instance MITM proxy, and nothing else.
   network in cleartext if a plain HTTP rule says so. The container reaches it
   through `celily-relay` on its own loopback (HTTP_PROXY and HTTPS_PROXY), which
   passes each connection on through a mounted unix socket.
-- No DNS in the container for now (`DNS` in `celily-lib/src/network/mod.rs`).
-  With it on, only the hosts on the same allowlist as HTTP resolve: a relay in
-  the container (`celily-relay`) passes the guest's queries to celily through a
-  mounted unix socket.
+- No DNS in the container: names do not resolve there. Clients behind the proxy
+  send it the names they connect to.
 
 ### Secrets
 
