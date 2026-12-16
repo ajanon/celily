@@ -75,18 +75,29 @@ impl LxcBackend {
         Self::lxd()
     }
 
-    /// Ensure the configured LXD project exists, creating it if necessary.
+    /// Ensure the configured LXD project exists, using one that does.
     ///
-    /// Does nothing when [`project`](Self::project) is `None`.
-    /// Idempotent -- "already exists" errors from `lxc project create`
-    /// are silently ignored. Its profiles are never used: instances are
-    /// created without any.
+    /// Does nothing when [`project`](Self::project) is `None`. `project
+    /// show` first: a restricted certificate (incus-user provisions
+    /// those) can use an existing project but never create one. A
+    /// missing project is created with `features.images=true`. Profiles
+    /// are never used: instances are created without any.
     pub async fn ensure_project(&self) -> Result<(), CommandError> {
         let Some(ref project) = self.project else {
             return Ok(());
         };
 
-        match self
+        if self
+            .lxc_project_command_async()
+            .args(["project", "show", project])
+            .run()
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+
+        let create = self
             .lxc_project_command_async()
             .args([
                 "project",
@@ -96,18 +107,25 @@ impl LxcBackend {
                 "features.images=true",
             ])
             .run()
-            .await
+            .await;
+
+        // A restricted certificate cannot create projects, and could not
+        // show this one either: a trust-setup problem, not a missing
+        // project. Hint at the fix alongside the raw 403.
+        if let Err(CommandError::NonZero {
+            stderr: Some(stderr),
+            ..
+        }) = &create
+            && stderr.contains("Certificate is restricted")
         {
-            Ok(()) => Ok(()),
-            Err(CommandError::NonZero { ref stderr, .. })
-                if stderr
-                    .as_deref()
-                    .is_some_and(|s| s.contains("already exists")) =>
-            {
-                Ok(())
-            },
-            Err(e) => Err(e),
+            tracing::error!(
+                "the client certificate is restricted and cannot create project {project}: \
+                 pre-create it and grant the certificate access to it, or use an unrestricted \
+                 certificate"
+            );
         }
+
+        create
     }
 
     /// Build a command scoped to the configured project.

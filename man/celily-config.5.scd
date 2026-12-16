@@ -361,10 +361,13 @@ Instance backend selection and LXD/Incus daemon configuration.
 	- *"incus"* -- Use *incus*(1) (Incus daemon).
 
 *project* = _string_
-	LXD project name that all *lxc*(1) / *incus*(1) commands are
+	LXD/Incus project name that all *lxc*(1) / *incus*(1) commands are
 	scoped to (via *--project*). When absent, the daemon's current
-	default project is used. The project is created automatically on first
-	use with the necessary features enabled (_features.images_). Optional.
+	default project is used. An existing project is used as-is; a missing
+	one is created on first use, with _features.images_ enabled. A
+	restricted client certificate (*incus-user* provisions those)
+	cannot create projects: pre-create the project and grant the
+	certificate access to it. Optional.
 
 	Example: _project = "celily"_.
 
