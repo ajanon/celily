@@ -14,10 +14,9 @@ use tempfile::TempDir;
 /// How long a test waits for a read, or for the relay's exit.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The relay's `service`, with its target at `socket`.
-fn spawn(service: &str, socket: &Path) -> (Child, BufReader<ChildStderr>) {
+/// The relay, with its target at `socket`.
+fn spawn(socket: &Path) -> (Child, BufReader<ChildStderr>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_celily-relay"))
-        .arg(service)
         .arg("127.0.0.1:0")
         .arg(format!("unix:{}", socket.display()))
         .stdin(Stdio::piped())
@@ -65,12 +64,11 @@ struct Forwarder {
     _dir: TempDir,
 }
 
-/// Starts the relay's `tcp` service on an ephemeral port, once it is
-/// listening.
+/// Starts the relay on an ephemeral port, once it is listening.
 fn forwarder() -> Forwarder {
     let dir = TempDir::new().unwrap();
     let socket = dir.path().join("http.sock");
-    let (mut child, mut stderr) = spawn("tcp", &socket);
+    let (mut child, mut stderr) = spawn(&socket);
     let address = listening(&mut stderr).unwrap();
     Forwarder {
         stdin: child.stdin.take().unwrap(),
@@ -156,9 +154,9 @@ fn the_forwarder_ends_with_its_stdin() {
 fn other_arguments_are_errors() {
     for args in [
         &[][..],
-        &["tcp", "127.0.0.1:0"],
-        &["tcp", "localhost:0", "unix:/run/http.sock"],
-        &["dns", "127.0.0.1:0", "unix:/run/dns.sock"],
+        &["127.0.0.1:0"],
+        &["localhost:0", "unix:/run/http.sock"],
+        &["tcp", "127.0.0.1:0", "unix:/run/http.sock"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_celily-relay"))
             .args(args)
