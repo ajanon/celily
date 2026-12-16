@@ -184,10 +184,10 @@ async fn run() -> anyhow::Result<i32> {
     }
 
     // Resolve the command to run -- CLI args as-is, or sh -l if none given.
-    let raw_command: Vec<String> = if args.cmd_args.is_empty() {
+    let raw_command: Vec<String> = if args.command.is_empty() {
         vec!["sh".into(), "-l".into()]
     } else {
-        args.cmd_args.clone()
+        args.command.clone()
     };
 
     // --- Worktree or direct execution ---

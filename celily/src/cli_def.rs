@@ -84,8 +84,8 @@ pub struct Args {
     pub profile: Option<String>,
 
     /// Arguments to run inside the container (pass after --)
-    #[arg(last = true, allow_hyphen_values = true)]
-    pub cmd_args: Vec<String>,
+    #[arg(last = true, allow_hyphen_values = true, value_name = "ARGS")]
+    pub command: Vec<String>,
 
     /// Enable worktree mode with the given name, on branch celily/NAME
     #[arg(short = 'w', long, value_name = "NAME", value_parser = parse_worktree_name)]
