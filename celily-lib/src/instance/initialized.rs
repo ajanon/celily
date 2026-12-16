@@ -205,7 +205,6 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
             &self.config.name,
             &[
                 RELAY_PATH.into(),
-                "tcp".into(),
                 HTTP_RELAY_ADDRESS.into(),
                 format!("unix:{SOCKETS_DIR}/{HTTP_SOCKET}"),
             ],

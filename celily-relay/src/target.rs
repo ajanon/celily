@@ -1,4 +1,4 @@
-//! Where a service reaches celily: a socket celily listens on.
+//! Where the relay reaches celily: a socket celily listens on.
 
 use std::fmt;
 use std::os::unix::net::UnixStream;

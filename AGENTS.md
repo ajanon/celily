@@ -17,10 +17,10 @@ A Cargo workspace with two binaries and a shared library:
   opens a shell or runs the configured command with the given arguments.
   Daily-use tool.
 - **`celily-lib`** -- shared types and logic used by `celily`.
-- **`celily-relay`** -- guest-side relay: `tcp` passes each TCP connection in
-  the instance on to celily, byte for byte, over a mounted unix socket. Std
-  only, no unsafe code: keep it that way (a static build for any guest, nothing
-  to audit). Tests may use dev-dependencies.
+- **`celily-relay`** -- guest-side relay: passes each TCP connection in the
+  instance on to celily, byte for byte, over a mounted unix socket. Std only, no
+  unsafe code: keep it that way (a static build for any guest, nothing to
+  audit). Tests may use dev-dependencies.
 
 Images are built externally (a bash script, `lxc publish`, or any automation
 tool) and pointed at via the `image` config key. There is no image builder in
@@ -105,11 +105,11 @@ under it. The CA cert is pushed into the instance once systemd is up
 `celily-relay` (opened next to `current_exe` by `celily/src/main.rs`, so a
 missing relay fails before anything is created) to `/run/celily/`, and runs it
 as root through `exec_argv`
-(`celily-relay tcp 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`) until
-its `listening on` line. `Relay` (`network/relay.rs`) holds the relay's stdin
-open (it exits at EOF, so it dies with `lxc exec`) and logs its stderr and its
-end. A relay that ends mid-session is logged, never restarted, and never stops
-celily: the instance loses the proxy. `HTTP_PROXY`/`HTTPS_PROXY`
+(`celily-relay 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`) until its
+`listening on` line. `Relay` (`network/relay.rs`) holds the relay's stdin open
+(it exits at EOF, so it dies with `lxc exec`) and logs its stderr and its end. A
+relay that ends mid-session is logged, never restarted, and never stops celily:
+the instance loses the proxy. `HTTP_PROXY`/`HTTPS_PROXY`
 (`http://127.0.0.1:34975`) and `NO_PROXY` (both cases) are injected into
 `lxc exec` *after* user-specified env vars so config cannot override them by
 mistake (the sandbox can always drop them: having no network interface is the
