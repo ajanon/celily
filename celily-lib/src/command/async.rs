@@ -1,20 +1,22 @@
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::Instant;
 
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command as TokioCommand;
 use tracing::trace;
 
-use super::sync::{CommandError, extract_stderr};
+use super::sync::{CommandError, check};
 
-/// Extension methods for `tokio::process::Command`.
-///
-/// Mirrors [`super::CommandExt`] exactly, but async.
+/// Extension methods for `tokio::process::Command`. On a non-zero exit, each
+/// returns [`CommandError::NonZero`] carrying stderr.
 #[allow(async_fn_in_trait)]
 pub trait AsyncCommandExt {
+    /// Run, discarding stdout.
     async fn run(&mut self) -> Result<(), CommandError>;
+    /// Run, returning trimmed stdout.
     async fn run_stdout(&mut self) -> Result<String, CommandError>;
-    async fn run_output(&mut self) -> Result<std::process::Output, CommandError>;
+    /// Run, returning the full [`Output`].
+    async fn run_output(&mut self) -> Result<Output, CommandError>;
     /// Run, piping `input` to the command's stdin. Stdout is discarded:
     /// celily's stdout belongs to the command. A non-zero exit is reported
     /// over the broken pipe it may have caused.
@@ -23,48 +25,20 @@ pub trait AsyncCommandExt {
 
 impl AsyncCommandExt for TokioCommand {
     async fn run(&mut self) -> Result<(), CommandError> {
-        let argv = super::argv_string(self.as_std());
-        let t = Instant::now();
-        let output = self.output().await?;
-        trace!("{} ({:.2?})", argv.trim(), t.elapsed());
-        if !output.status.success() {
-            return Err(CommandError::NonZero {
-                argv,
-                code: output.status.code(),
-                stderr: extract_stderr(&output),
-            });
-        }
-        Ok(())
+        self.run_output().await.map(drop)
     }
 
     async fn run_stdout(&mut self) -> Result<String, CommandError> {
-        let argv = super::argv_string(self.as_std());
-        let t = Instant::now();
-        let output = self.output().await?;
-        trace!("{} ({:.2?})", argv.trim(), t.elapsed());
-        if !output.status.success() {
-            return Err(CommandError::NonZero {
-                argv,
-                code: output.status.code(),
-                stderr: extract_stderr(&output),
-            });
-        }
+        let output = self.run_output().await?;
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
-    async fn run_output(&mut self) -> Result<std::process::Output, CommandError> {
+    async fn run_output(&mut self) -> Result<Output, CommandError> {
         let argv = super::argv_string(self.as_std());
         let t = Instant::now();
         let output = self.output().await?;
-        trace!("{} ({:.2?})", argv.trim(), t.elapsed());
-        if !output.status.success() {
-            return Err(CommandError::NonZero {
-                argv,
-                code: output.status.code(),
-                stderr: extract_stderr(&output),
-            });
-        }
-        Ok(output)
+        trace!("{argv} ({:.2?})", t.elapsed());
+        check(argv, output)
     }
 
     async fn run_with_stdin(&mut self, input: &[u8]) -> Result<(), CommandError> {
@@ -80,14 +54,8 @@ impl AsyncCommandExt for TokioCommand {
         let write = async move { stdin.write_all(input).await };
         let (write_result, output) = tokio::join!(write, child.wait_with_output());
         let output = output.map_err(CommandError::Io)?;
-        trace!("{} ({:.2?})", argv.trim(), t.elapsed());
-        if !output.status.success() {
-            return Err(CommandError::NonZero {
-                argv,
-                code: output.status.code(),
-                stderr: extract_stderr(&output),
-            });
-        }
+        trace!("{argv} ({:.2?})", t.elapsed());
+        check(argv, output)?;
         write_result.map_err(CommandError::Io)?;
         Ok(())
     }
