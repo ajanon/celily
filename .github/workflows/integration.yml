@@ -94,9 +94,10 @@ jobs:
             || true
           printf '::endgroup::\n'
       # Even when the host failed after its image came: Lima downloads to
-      # a temporary file, renamed when complete.
+      # a temporary file, renamed when complete. Not when the restore
+      # never ran: no key to save under.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ !cancelled() && steps.lima-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.lima-cache.outcome == 'success' && steps.lima-cache.outputs.cache-hit != 'true' }}
         with:
           path: ~/.cache/lima
           key: ${{ steps.lima-cache.outputs.cache-primary-key }}
@@ -116,6 +117,8 @@ jobs:
           path: ${{ env.JUNIT }}
           archive: false
           retention-days: 7
+      # Only if it was started: before that, there is no host, and maybe
+      # no limactl either, whose error would bury the first one.
       - name: Stop the host
-        if: always()
+        if: ${{ always() && steps.up.outcome != 'skipped' }}
         run: tests/integration/driver.py down "${HOST}" --backend="${BACKEND}"
