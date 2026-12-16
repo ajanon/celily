@@ -25,7 +25,7 @@ use self::validation::{validate_config_dirs, validate_node_permissions};
 pub use self::volume::Volume;
 pub use self::worktree::WorktreeConfig;
 use crate::config::proxy::ProxyDevice;
-use crate::util::{expand_host_tilde, is_under_or_eq};
+use crate::util::{expand_tilde, is_under_or_eq};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -260,7 +260,7 @@ impl ProfilesToml {
     fn profile_for_dir(&self, cwd_canon: &Path, home: &Path) -> Result<Option<&str>, String> {
         let mut resolved: HashMap<PathBuf, (&str, &str)> = HashMap::new();
         for (raw_path, name) in &self.directories {
-            let expanded = expand_host_tilde(Path::new(raw_path), home);
+            let expanded = expand_tilde(Path::new(raw_path), home);
             let canon = match expanded.canonicalize() {
                 Ok(p) => p,
                 Err(e) => {

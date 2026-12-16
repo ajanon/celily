@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-/// Expand a leading `~` in a host path to `home`.
+/// Expand a leading `~` in `path` to `home`: the host's home directory, or
+/// the container's.
 ///
 /// Only `~` alone or `~/...` are expanded. Paths like `~user/...` are
 /// returned unchanged -- resolving another user's home directory is outside
@@ -9,31 +10,13 @@ use std::path::{Path, PathBuf};
 ///
 /// Paths without a leading `~` are returned unchanged.
 #[must_use]
-pub fn expand_host_tilde(path: &Path, home: &Path) -> PathBuf {
+pub fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     if s == "~" {
         return home.to_path_buf();
     }
     if let Some(rest) = s.strip_prefix("~/") {
         return home.join(rest);
-    }
-    path.to_path_buf()
-}
-
-/// Expand a leading `~` in a container path to the container's home directory.
-///
-/// Only `~` alone or `~/...` are expanded. Paths like `~user/...` are
-/// returned unchanged.
-///
-/// Paths without a leading `~` are returned unchanged.
-#[must_use]
-pub fn expand_container_tilde(path: &Path, container_home: &Path) -> PathBuf {
-    let s = path.to_string_lossy();
-    if s == "~" {
-        return container_home.to_path_buf();
-    }
-    if let Some(rest) = s.strip_prefix("~/") {
-        return container_home.join(rest);
     }
     path.to_path_buf()
 }
@@ -56,66 +39,48 @@ pub fn is_under_or_eq(path: &Path, parent: &Path) -> bool {
 mod tests {
     use super::*;
 
-    // --- expand_host_tilde / expand_container_tilde ---
+    // --- expand_tilde ---
 
     #[test]
-    fn expand_host_tilde_leading_tilde() {
-        let result = expand_host_tilde(Path::new("~/projects/foo"), Path::new("/home/user"));
+    fn expand_tilde_leading_tilde() {
+        let result = expand_tilde(Path::new("~/projects/foo"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("/home/user/projects/foo"));
     }
 
     #[test]
-    fn expand_host_tilde_tilde_only() {
-        let result = expand_host_tilde(Path::new("~"), Path::new("/home/user"));
+    fn expand_tilde_only() {
+        let result = expand_tilde(Path::new("~"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("/home/user"));
     }
 
     #[test]
-    fn expand_host_tilde_absolute_path_unchanged() {
-        let result = expand_host_tilde(Path::new("/etc/passwd"), Path::new("/home/user"));
+    fn expand_tilde_absolute_path_unchanged() {
+        let result = expand_tilde(Path::new("/etc/passwd"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("/etc/passwd"));
     }
 
     #[test]
-    fn expand_host_tilde_relative_path_unchanged() {
-        let result = expand_host_tilde(Path::new("foo/bar"), Path::new("/home/user"));
+    fn expand_tilde_relative_path_unchanged() {
+        let result = expand_tilde(Path::new("foo/bar"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("foo/bar"));
     }
 
     #[test]
-    fn expand_host_tilde_tilde_slash() {
-        let result = expand_host_tilde(Path::new("~/"), Path::new("/home/user"));
+    fn expand_tilde_slash() {
+        let result = expand_tilde(Path::new("~/"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("/home/user"));
     }
 
     #[test]
-    fn expand_host_tilde_tilde_user_rejected() {
-        let result = expand_host_tilde(Path::new("~root/.ssh"), Path::new("/home/user"));
+    fn expand_tilde_user_rejected() {
+        let result = expand_tilde(Path::new("~root/.ssh"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("~root/.ssh"));
     }
 
     #[test]
-    fn expand_host_tilde_tilde_user_only_rejected() {
-        let result = expand_host_tilde(Path::new("~root"), Path::new("/home/user"));
+    fn expand_tilde_tilde_user_only_rejected() {
+        let result = expand_tilde(Path::new("~root"), Path::new("/home/user"));
         assert_eq!(result, PathBuf::from("~root"));
-    }
-
-    #[test]
-    fn expand_container_tilde_basic() {
-        let result = expand_container_tilde(Path::new("~/work"), Path::new("/home/dev"));
-        assert_eq!(result, PathBuf::from("/home/dev/work"));
-    }
-
-    #[test]
-    fn expand_container_tilde_no_tilde() {
-        let result = expand_container_tilde(Path::new("/opt/app"), Path::new("/home/dev"));
-        assert_eq!(result, PathBuf::from("/opt/app"));
-    }
-
-    #[test]
-    fn expand_container_tilde_user_rejected() {
-        let result = expand_container_tilde(Path::new("~root/.config"), Path::new("/home/dev"));
-        assert_eq!(result, PathBuf::from("~root/.config"));
     }
 
     // --- is_under_or_eq ---
