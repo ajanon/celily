@@ -43,7 +43,7 @@ pub fn validate_proxy_connect(
     );
     let runtime_dir = runtime_dir_raw.canonicalize().unwrap_or(runtime_dir_raw);
 
-    let forbidden = build_proxy_forbidden_list(home, &runtime_dir);
+    let forbidden = forbidden_sockets(home, &runtime_dir);
     for entry in &forbidden {
         entry
             .check(&canonical)
@@ -72,10 +72,9 @@ pub fn validate_proxy_connect(
     Ok(canonical)
 }
 
-/// Build the forbidden-path list for proxy devices.
-///
-/// Directories and sockets that are always too sensitive to expose
-fn build_proxy_forbidden_list(home: &Path, runtime_dir: &Path) -> Vec<Forbidden> {
+/// Sockets no proxy device may expose: secrets, session control, container
+/// control. Missing paths are skipped.
+fn forbidden_sockets(home: &Path, runtime_dir: &Path) -> Vec<Forbidden> {
     let mut list = Vec::new();
 
     // SSH agent sockets (in home directory).
@@ -144,5 +143,56 @@ mod tests {
         let err = validate_proxy_connect(&connect, &home, 0, &[mount(AccessMode::ReadWrite)])
             .unwrap_err();
         assert!(format!("{err:#}").contains("under the read-write mount"));
+    }
+
+    /// The real list: each entry refuses its socket.
+    #[test]
+    fn forbidden_sockets_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tmp.path().canonicalize().unwrap();
+        let under = |label| format!("path is under {label} (forbidden)");
+        let cases = [
+            ("home/.ssh/agent/s.1", Some(under("~/.ssh/agent"))),
+            (
+                "run/gnupg/S.gpg-agent",
+                Some(under("$XDG_RUNTIME_DIR/gnupg")),
+            ),
+            (
+                "run/keyring/control",
+                Some(under("$XDG_RUNTIME_DIR/keyring")),
+            ),
+            ("run/rbw/socket", Some(under("$XDG_RUNTIME_DIR/rbw"))),
+            ("run/gcr/ssh", Some(under("$XDG_RUNTIME_DIR/gcr"))),
+            (
+                "run/p11-kit/pkcs11",
+                Some(under("$XDG_RUNTIME_DIR/p11-kit")),
+            ),
+            (
+                "run/systemd/private",
+                Some(under("$XDG_RUNTIME_DIR/systemd")),
+            ),
+            (
+                "run/podman/podman.sock",
+                Some(under("$XDG_RUNTIME_DIR/podman")),
+            ),
+            (
+                "run/bus",
+                Some("$XDG_RUNTIME_DIR/bus is forbidden".to_owned()),
+            ),
+            ("run/pipewire-0", None),
+        ];
+        for (path, _) in &cases {
+            let path = tmp.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let forbidden = forbidden_sockets(&tmp.join("home"), &tmp.join("run"));
+
+        for (path, refused) in cases {
+            let err = forbidden
+                .iter()
+                .find_map(|entry| entry.check(&tmp.join(path)).err());
+            assert_eq!(err.map(|err| err.to_string()), refused, "{path}");
+        }
     }
 }
