@@ -615,10 +615,14 @@ mod tests {
     /// Profile scalar wins over default.
     #[test]
     fn scalar_profile_wins() {
-        let mut default = Config::default();
-        default.image = Some("default".into());
-        let mut profile = Config::default();
-        profile.image = Some("profile".into());
+        let mut default = Config {
+            image: Some("default".into()),
+            ..Config::default()
+        };
+        let profile = Config {
+            image: Some("profile".into()),
+            ..Config::default()
+        };
 
         default.merge(profile);
         assert_eq!(default.image.as_deref(), Some("profile"));
@@ -627,8 +631,10 @@ mod tests {
     /// Default scalar preserved when profile is None.
     #[test]
     fn scalar_default_fallback() {
-        let mut default = Config::default();
-        default.image = Some("default".into());
+        let mut default = Config {
+            image: Some("default".into()),
+            ..Config::default()
+        };
         let profile = Config::default();
 
         default.merge(profile);
@@ -638,18 +644,22 @@ mod tests {
     /// Vec fields: default first, profile appended.
     #[test]
     fn vec_concatenation() {
-        let mut default = Config::default();
-        default.mounts = vec![Mount {
-            source: "/src-a".into(),
-            target: "/tgt-a".into(),
-            access: AccessMode::ReadOnly,
-        }];
-        let mut profile = Config::default();
-        profile.mounts = vec![Mount {
-            source: "/src-b".into(),
-            target: "/tgt-b".into(),
-            access: AccessMode::ReadWrite,
-        }];
+        let mut default = Config {
+            mounts: vec![Mount {
+                source: "/src-a".into(),
+                target: "/tgt-a".into(),
+                access: AccessMode::ReadOnly,
+            }],
+            ..Config::default()
+        };
+        let profile = Config {
+            mounts: vec![Mount {
+                source: "/src-b".into(),
+                target: "/tgt-b".into(),
+                access: AccessMode::ReadWrite,
+            }],
+            ..Config::default()
+        };
 
         default.merge(profile);
         assert_eq!(default.mounts.len(), 2);
@@ -685,7 +695,7 @@ mod tests {
         assert_eq!(default.pre_run, ["default", "parent", "profile"]);
     }
 
-    /// HashMap fields: extended, profile keys win on conflict.
+    /// `HashMap` fields: extended, profile keys win on conflict.
     #[test]
     fn hashmap_extend_override() {
         let mut default = Config::default();
@@ -700,16 +710,19 @@ mod tests {
         assert_eq!(default.env["B"], "new");
     }
 
-    /// Nested structs: profile fields override default inside them.
+    /// Scalars set in both: the profile's wins, the rest is kept.
     #[test]
-    fn nested_struct_merge() {
-        let mut default = Config::default();
-        default.user = Some("dev".into());
-        default.container_uid = Some(1000);
-        default.container_gid = Some(1000);
-
-        let mut profile = Config::default();
-        profile.user = Some("builder".into());
+    fn scalars_merge_field_by_field() {
+        let mut default = Config {
+            user: Some("dev".into()),
+            container_uid: Some(1000),
+            container_gid: Some(1000),
+            ..Config::default()
+        };
+        let profile = Config {
+            user: Some("builder".into()),
+            ..Config::default()
+        };
 
         default.merge(profile);
         assert_eq!(default.user.as_deref(), Some("builder"));
@@ -720,24 +733,37 @@ mod tests {
     /// Option<bool> defaulting to true: profile `false` wins.
     #[test]
     fn option_bool_false_wins() {
-        let mut default = Config::default();
-        default.secure_boot = Some(true);
-        let mut profile = Config::default();
-        profile.secure_boot = Some(false);
+        let mut default = Config {
+            secure_boot: Some(true),
+            ..Config::default()
+        };
+        let profile = Config {
+            secure_boot: Some(false),
+            ..Config::default()
+        };
 
         default.merge(profile);
         assert_eq!(default.secure_boot, Some(false));
     }
 
-    /// Nested BackendConfig: profile fields inside it win.
+    /// Nested `BackendConfig`: profile fields inside it win.
     #[test]
     fn nested_backend_merge() {
-        let mut default = Config::default();
-        default.backend.project = Some("default-pool".into());
-        default.backend.pool = Some("default".into());
-
-        let mut profile = Config::default();
-        profile.backend.project = Some("profile-project".into());
+        let mut default = Config {
+            backend: BackendConfig {
+                project: Some("default-pool".into()),
+                pool: Some("default".into()),
+                ..BackendConfig::default()
+            },
+            ..Config::default()
+        };
+        let profile = Config {
+            backend: BackendConfig {
+                project: Some("profile-project".into()),
+                ..BackendConfig::default()
+            },
+            ..Config::default()
+        };
 
         default.merge(profile);
         assert_eq!(default.backend.project.as_deref(), Some("profile-project"));

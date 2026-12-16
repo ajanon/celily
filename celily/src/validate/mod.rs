@@ -65,19 +65,15 @@ impl Forbidden {
             Forbidden::Exact {
                 canonical: blocked,
                 label,
-            } if canonical == blocked => Err(ForbiddenError::Exact { label: *label }),
+            } if canonical == blocked => Err(ForbiddenError::Exact { label }),
             Forbidden::Subtree {
                 canonical: blocked,
                 label,
-            } if is_under_or_eq(canonical, blocked) => {
-                Err(ForbiddenError::Subtree { label: *label })
-            },
+            } if is_under_or_eq(canonical, blocked) => Err(ForbiddenError::Subtree { label }),
             Forbidden::Subtree {
                 canonical: blocked,
                 label,
-            } if is_under_or_eq(blocked, canonical) => {
-                Err(ForbiddenError::Contains { label: *label })
-            },
+            } if is_under_or_eq(blocked, canonical) => Err(ForbiddenError::Contains { label }),
             _ => Ok(()),
         }
     }
