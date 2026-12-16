@@ -222,8 +222,8 @@ Forbidden path types:
   `~/.local/share/keyrings`
 
 If you add a new forbidden path, decide whether it should be `Forbidden::exact`
-or `Forbidden::under`, and update both `resolve_context` (where the list is
-built) and the man pages.
+or `Forbidden::under`, and update `forbidden_mounts` (where the list is built),
+its test, and the man pages.
 
 **Worktree mode**: the project, `.git` included, is mounted read-only. The init
 script (`celily/share/worktree-init.sh`) clones it with `--shared` into
