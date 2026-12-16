@@ -17,7 +17,7 @@ pub enum CommandError {
     ///
     /// `argv` is a backtick-quoted representation of the program and
     /// arguments.
-    #[error("command {argv} exited with code {code:?}{}", .stderr.as_ref().map(|s| format!("\nstderr: {s}")).unwrap_or_default())]
+    #[error("command {argv} exited with code {code:?}{}", .stderr.as_ref().map_or_else(String::new, |s| format!("\nstderr: {s}")))]
     NonZero {
         argv: String,
         code: Option<i32>,

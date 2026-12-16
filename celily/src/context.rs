@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use celily_lib::{AccessMode, Device, InstanceKind, Mount, NetworkRule};
 
 use crate::cli::Args;
+use crate::config::network::ConfigNetworkRule;
 use crate::config::{Config, WorktreeConfig};
 use crate::util::{expand_tilde, git_config, instance_name, is_valid_username};
 use crate::validate::{
@@ -255,7 +256,7 @@ pub fn resolve_context(
         .allow
         .iter()
         .cloned()
-        .map(|r| r.into_library())
+        .map(ConfigNetworkRule::into_library)
         .collect::<Result<Vec<_>, _>>()?;
     let security_nesting = cfg.security_nesting.unwrap_or(false);
     let secure_boot = cfg.secure_boot.unwrap_or(true);
