@@ -10,8 +10,15 @@ readme = "README.md"
 authors = ["Alexis Janon"]
 
 [lints.clippy]
-pedantic = "warn"
+# Below the exceptions: at the same priority, cargo may pass it last.
+pedantic = { level = "warn", priority = -1 }
+# Exceptions, the same in every crate of the workspace.
+# The error types say it, a doc section would repeat them.
 missing_errors_doc = "allow"
+# Every getter and constructor would carry #[must_use]: noise.
+must_use_candidate = "allow"
+# uid and gid, host_uid and container_uid: the domain's names.
+similar_names = "allow"
 
 [dependencies]
 async-trait = "0.1"
