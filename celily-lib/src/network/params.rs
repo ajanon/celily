@@ -1,5 +1,3 @@
-use std::net::SocketAddr;
-
 use bon::Builder;
 
 use super::rule::NetworkRule;
@@ -11,7 +9,4 @@ pub struct NetworkParams {
     /// by a rule is blocked.
     #[builder(default)]
     pub allow: Vec<NetworkRule>,
-    /// Where allowed DNS queries are resolved. `None`: the first
-    /// nameserver of the host's `/etc/resolv.conf`, port 53.
-    pub dns_upstream: Option<SocketAddr>,
 }

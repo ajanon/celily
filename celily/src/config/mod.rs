@@ -102,7 +102,7 @@ pub struct Config {
     /// configured provider is an error.
     pub secret_provider: Option<celily_lib::Providers>,
     /// Network isolation configuration: the instance has no network
-    /// interface, and reaches a per-instance MITM proxy and DNS filter only.
+    /// interface, and reaches a per-instance MITM proxy only.
     #[merge(strategy = Merge::merge)]
     pub network: NetworkConfig,
     /// Mount the project directory read-write, `.git` included. Ignored in

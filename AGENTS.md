@@ -79,67 +79,53 @@ root device when the flag is passed. This is the one setup call with piped
 stdin; every other setup step keeps stdin `/dev/null`. Network isolation is set
 up after the instance exists. Then `.start()?` boots, waits for systemd, pushes
 the CA cert, rebuilds the trust store, mounts the sockets directory, and starts
-the relays. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
+the relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
 `lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
 (`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
 VM. The VM code paths stay for a later vsock transport. The builder accepts
 `raw_idmap` for containers (not VMs; `resolve_context` sets it only with a
 read-write bind mount) and warns on container-only limits applied to VMs. Drop
-order: the relays (`Relay`), then `InstanceGuard`, then `NetworkIsolation` --
+order: the relay (`Relay`), then `InstanceGuard`, then `NetworkIsolation` --
 guaranteed by `Instance<Running>`'s field declaration order.
 
 **Network isolation**: network isolation is mandatory -- the instance has no
 network interface, only its loopback. Its one way out is proxelar (`proxyapi`,
 see `celily-lib/src/network/proxelar.rs`) running in-process on the celily
-runtime: an HTTP forward proxy and the DNS filter (below, off for now), each
-serving a unix socket that a `celily-relay` process in the instance passes the
-guest's traffic to. HTTP rules (`type = "https"` or `"http"`, one scheme each)
-are enforced by `CelilyHandler` (`network/handler.rs`), which serves unix socket
-clients only, whatever their uid: a guest uid, mapped or not, says nothing. The
-socket's path is the gate. The CA is generated per instance in a 0700 directory
-under `$XDG_RUNTIME_DIR`, removed when `ProxelarGuard` drops. Its `sockets/`
-subdirectory (0755, `http.sock` 0666, and `dns.sock` with DNS on, each bound
-before the mount: see `ProxelarGuard::start`) is mounted read-only at
-`/run/celily/sockets`, never the 0700 directory itself (the CA key is there).
-celily only listens there: it never connects to or reads anything under it. The
-CA cert is pushed into the instance once systemd is up (`lxc file push`, then a
-trust store rebuild). `Instance::start` then runs the HTTP relay (after the DNS
-relay, with DNS on) as root
-(`celily-relay tcp 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`), and
-`HTTP_PROXY`/`HTTPS_PROXY` (`http://127.0.0.1:34975`) and `NO_PROXY` (both
-cases) are injected into `lxc exec` *after* user-specified env vars so config
-cannot override them by mistake (the sandbox can always drop them: having no
-network interface is the boundary). `Instance<Running>` holds the relays'
-`Relay`s, `InstanceGuard` and `NetworkIsolation` with field declaration order
-guaranteeing the relays are stopped before the instance is deleted (their end
-would be logged as a failure otherwise), and the instance deleted before
-proxelar stops and removes the directory the instance mounts.
+runtime: an HTTP forward proxy, serving a unix socket that a `celily-relay`
+process in the instance passes the guest's connections to. HTTP rules
+(`type = "https"` or `"http"`, one scheme each) are enforced by `CelilyHandler`
+(`network/handler.rs`), which serves unix socket clients only, whatever their
+uid: a guest uid, mapped or not, says nothing. The socket's path is the gate.
+The CA is generated per instance in a 0700 directory under `$XDG_RUNTIME_DIR`,
+removed when `ProxelarGuard` drops. Its `sockets/` subdirectory (0755,
+`http.sock` 0666, bound before the mount: see `ProxelarGuard::start`) is mounted
+read-only at `/run/celily/sockets`, never the 0700 directory itself (the CA key
+is there). celily only listens there: it never connects to or reads anything
+under it. The CA cert is pushed into the instance once systemd is up
+(`lxc file push`, then a trust store rebuild). `Instance::start` then pushes
+`celily-relay` (opened next to `current_exe` by `celily/src/main.rs`, so a
+missing relay fails before anything is created) to `/run/celily/`, and runs it
+as root through `exec_argv`
+(`celily-relay tcp 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`) until
+its `listening on` line. `Relay` (`network/relay.rs`) holds the relay's stdin
+open (it exits at EOF, so it dies with `lxc exec`) and logs its stderr and its
+end. A relay that ends mid-session is logged, never restarted, and never stops
+celily: the instance loses the proxy. `HTTP_PROXY`/`HTTPS_PROXY`
+(`http://127.0.0.1:34975`) and `NO_PROXY` (both cases) are injected into
+`lxc exec` *after* user-specified env vars so config cannot override them by
+mistake (the sandbox can always drop them: having no network interface is the
+boundary). `Instance<Running>` holds the relay's `Relay`, `InstanceGuard` and
+`NetworkIsolation` with field declaration order guaranteeing the relay is
+stopped before the instance is deleted (its end would be logged as a failure
+otherwise), and the instance deleted before proxelar stops and removes the
+directory the instance mounts.
 
-**DNS filtering**: OFF for now, no config toggle: the `DNS` const in
-`celily-lib/src/network/mod.rs` is `false`. No `dns.sock`, no DNS relay, and the
-guest's resolver is left as it is (a systemd-resolved says the network is down:
-lookups fail at once). Off while we see whether anything run in an instance
-needs DNS: clients behind the HTTP proxy send it the name. To turn it back on,
-revert the commit that turned it off (tests and docs included). With it on:
-`Instance::start` pushes `celily-relay` (opened next to `current_exe` by
-`celily/src/main.rs`, so a missing relay fails before anything is created) to
-`/run/celily/`, runs it as root through `exec_argv`
-(`celily-relay dns 127.0.0.1:53 unix:/run/celily/sockets/dns.sock`), waits for
-its `listening on` line (printed once connected to `dns.sock`), then points
-systemd-resolved at it (drop-in in `/run/systemd/resolved.conf.d/`, restart).
-The relay frames the guest's UDP queries as over TCP. `ProxelarGuard` serves the
-first connection to `dns.sock` with `DnsFilter` (proxelar's
-`serve_connection_with_dns_handler`), and no later one. `Relay`
-(`network/relay.rs`) holds the relay's stdin open (it exits at EOF, so it dies
-with `lxc exec`) and logs its stderr and its end. `CelilyDnsHandler`
-(`network/dns_handler.rs`) allows only the hosts of HTTP rules (exact name, no
-path prefixes); everything else gets NXDOMAIN without reaching the upstream
-resolver: `network.dns_upstream` (`address:port`), or by default the first
-`nameserver` of the host's `/etc/resolv.conf`, on port 53, over TCP. A relay
-that ends mid-session is logged, never restarted, and never stops celily: names
-stop resolving. Answers go back to guest clients as they come, whatever their
-size: the relay listens on UDP only, so a truncated answer could not be retried
-(systemd-resolved accepts them).
+**DNS**: none. Names do not resolve in the instance, and the guest's resolver is
+left as it is (a systemd-resolved says the network is down: lookups fail at
+once). Clients behind the HTTP proxy send it the names they connect to. celily
+used to run a DNS filter (proxelar's DNS mode, allowing the hosts of HTTP rules
+only) and a DNS relay: `468ea37` is the last commit with them on, for reference
+if something run in an instance turns out to need DNS.
 
 **Config resolution**: CLI arg > the profile's fragments, later ones first >
 hardcoded default. CLI over config is resolved in `resolve_context`
@@ -329,10 +315,10 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   exact-match allowlists for mount sources
 - `[limits]` -- cpu, memory, disk, processes, disk_priority, memory_enforce
   (container-only limits warn on VMs but are passed through)
-- `[network]` -- network isolation config (allow, dns_upstream: ignored while
-  DNS is off); `allow` rules use a `type` discriminator (`"https"` or `"http"`).
-  Rules match their own scheme and `ports` only (default: 443 or 80), and are
-  enforced by the in-process proxy. See `celily-config.5` for full schema.
+- `[network]` -- network isolation config: `allow` rules use a `type`
+  discriminator (`"https"` or `"http"`). Rules match their own scheme and
+  `ports` only (default: 443 or 80), and are enforced by the in-process proxy.
+  See `celily-config.5` for full schema.
 - `[worktree]` -- worktree mode configuration (user_name, user_email)
 - `pre_run` -- inline script run before the main command; one per fragment, all
   of them run (in fragment order), first failure aborts. stdin `/dev/null`,
@@ -442,12 +428,11 @@ variant to the `Providers` enum.
   `safe.directory` for the project via `GIT_CONFIG_COUNT`. When set, it emits
   `uid {host_uid} {container_uid}` and `gid {host_gid} {container_gid}` as two
   separate lines joined with `\n`. No `both` line.
-- `Instance<Running>` field order: `dns_relay` and `http_relay` (Relay) are
-  declared first, so the relays are stopped before the instance is deleted:
-  their end would otherwise be logged as a failure. `guard` (InstanceGuard) is
-  declared before `isolation` (NetworkIsolation) so Rust's drop order guarantees
-  the instance is deleted before proxelar stops serving it and removes its
-  sockets directory.
+- `Instance<Running>` field order: `http_relay` (Relay) is declared first, so
+  the relay is stopped before the instance is deleted: its end would otherwise
+  be logged as a failure. `guard` (InstanceGuard) is declared before `isolation`
+  (NetworkIsolation) so Rust's drop order guarantees the instance is deleted
+  before proxelar stops serving it and removes its sockets directory.
 - `CelilyHandler::handle_tunnel` closes every raw tunnel (a CONNECT payload that
   is neither TLS nor HTTP), even to an allowed host: rules only allow HTTP
   requests.

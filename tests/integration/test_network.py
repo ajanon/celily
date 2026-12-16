@@ -168,3 +168,21 @@ def test_loopback_is_the_only_interface(celily):
 
     assert result.returncode == 0
     assert result.stdout.split() == ["lo"]
+
+
+# What the instance sees of celily's sockets: lists them, and writes next to
+# them. One line each.
+SOCKETS = r"""
+echo $(ls -A /run/celily/sockets)
+echo $(touch /run/celily/sockets/x 2>&1)
+"""
+
+
+def test_the_sockets_mount_is_read_only(celily):
+    result = celily.run("--", "bash", "-c", SOCKETS)
+
+    assert result.returncode == 0, "celily failed"
+    listing, touch = result.stdout.splitlines()
+    # The socket only: on the host, the CA key is one directory up.
+    assert listing == "http.sock"
+    assert touch.endswith("Read-only file system"), touch

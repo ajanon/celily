@@ -45,7 +45,7 @@ async fn run() -> anyhow::Result<i32> {
 
     let args = Args::parse();
 
-    // Before anything exists: without it, nothing resolves in the instance.
+    // Before anything exists: without it, the instance cannot reach the proxy.
     let relay = open_relay()?;
 
     let cwd = env::current_dir().context("failed to get current directory")?;
@@ -113,7 +113,6 @@ async fn run() -> anyhow::Result<i32> {
 
     let network = NetworkParams::builder()
         .allow(ctx.network_allow.clone())
-        .maybe_dns_upstream(ctx.dns_upstream)
         .build();
 
     // --- Build and initialize the isolated environment ---
