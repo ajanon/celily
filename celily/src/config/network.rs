@@ -139,6 +139,12 @@ impl ConfigQuotaConfig {
         if self.max_requests == 0 {
             return Err(ConfigError::Validation("max_requests must be > 0".into()));
         }
+        // The counter keeps whole seconds: anything else would shrink.
+        if self.window.as_secs() == 0 || self.window.subsec_nanos() != 0 {
+            return Err(ConfigError::Validation(
+                "window must be a whole number of seconds, at least 1s".into(),
+            ));
+        }
         Ok(QuotaConfig {
             max_requests: self.max_requests,
             window: self.window,
@@ -189,6 +195,29 @@ quota = { max_requests = 0, window = "1h" }
         let rule = nc.allow.into_iter().next().unwrap();
         let err = rule.into_library().unwrap_err();
         assert!(err.to_string().contains("max_requests must be > 0"));
+    }
+
+    #[test]
+    fn quota_windows_are_whole_seconds() {
+        let window = |window: &str| {
+            let toml = format!(
+                "[[allow]]\ntype = \"http\"\nhost = \"a\"\nquota = {{ max_requests = 1, window = \
+                 \"{window}\" }}\n"
+            );
+            let nc: NetworkConfig = toml::from_str(&toml).unwrap();
+            let rule = nc.allow.into_iter().next().unwrap().into_library();
+            rule.map(|NetworkRule::Http { quota, .. }| quota.unwrap().window)
+                .map_err(|e| e.to_string())
+        };
+        assert_eq!(window("1s"), Ok(Duration::from_secs(1)));
+        assert_eq!(window("1.5h"), Ok(Duration::from_mins(90)));
+        for window in [window("500ms"), window("1.5s"), window("0s")] {
+            let err = window.unwrap_err();
+            assert!(
+                err.contains("window must be a whole number of seconds"),
+                "{err}"
+            );
+        }
     }
 
     #[test]
