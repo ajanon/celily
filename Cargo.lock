@@ -391,7 +391,6 @@ dependencies = [
 name = "celily-lib"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "bon",
  "bytes",

@@ -14,7 +14,6 @@ pedantic = "warn"
 missing_errors_doc = "allow"
 
 [dependencies]
-anyhow = "1"
 async-trait = "0.1"
 bon = "3"
 bytes = "1"
