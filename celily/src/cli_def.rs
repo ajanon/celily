@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use clap::Parser;
 use clap_complete::Shell;
-use celily_lib::{AccessMode, Mount};
 
 #[derive(Parser)]
 #[command(about = "Launch an ephemeral LXD container for running commands")]
@@ -26,7 +25,7 @@ pub struct Args {
 
     /// Mount a host directory into the container: SOURCE:TARGET[:readwrite|readonly]
     #[arg(long = "mount", value_name = "SOURCE:TARGET[:readwrite|readonly]", value_parser = parse_cli_mount)]
-    pub cli_mounts: Vec<Mount>,
+    pub cli_mounts: Vec<CliMount>,
 
     /// CPU limit [default from limits.cpu, then 2]
     #[arg(long)]
@@ -144,19 +143,34 @@ pub fn parse_worktree_name(s: &str) -> Result<String, String> {
     }
 }
 
+/// A `--mount` argument. Not celily-lib's `Mount`: build.rs includes this
+/// file, and celily-lib as a build-dependency would build its whole tree a
+/// second time in release builds.
+#[derive(Clone, Debug)]
+pub struct CliMount {
+    pub source: PathBuf,
+    pub target: PathBuf,
+    pub readwrite: bool,
+}
+
 /// Parse a `--mount` argument of the form `SOURCE:TARGET[:readwrite|readonly]`.
-pub fn parse_cli_mount(s: &str) -> Result<Mount, String> {
+pub fn parse_cli_mount(s: &str) -> Result<CliMount, String> {
     let parts: Vec<&str> = s.splitn(3, ':').collect();
     if parts.len() < 2 {
         return Err(format!("expected 'source:target[:readwrite|readonly]', got '{s}'"));
     }
-    let access = match parts.get(2) {
-        None => AccessMode::ReadOnly,
-        Some(&flag) => flag.parse().map_err(|e| format!("invalid mount flag: {e}"))?,
+    let readwrite = match parts.get(2) {
+        None | Some(&"readonly") => false,
+        Some(&"readwrite") => true,
+        Some(flag) => {
+            return Err(format!(
+                "invalid mount flag '{flag}': expected readwrite or readonly"
+            ));
+        },
     };
-    Ok(Mount {
+    Ok(CliMount {
         source: PathBuf::from(parts[0]),
         target: PathBuf::from(parts[1]),
-        access,
+        readwrite,
     })
 }

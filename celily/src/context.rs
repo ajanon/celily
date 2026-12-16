@@ -161,7 +161,11 @@ pub fn resolve_context(
     mounts.extend(args.cli_mounts.iter().map(|m| Mount {
         source: expand_tilde(&m.source, home),
         target: expand_tilde(&m.target, &container_home),
-        access: m.access,
+        access: if m.readwrite {
+            AccessMode::ReadWrite
+        } else {
+            AccessMode::ReadOnly
+        },
     }));
 
     // Pre-canonicalize allowlists once so validate_mount_source doesn't

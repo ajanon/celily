@@ -34,19 +34,19 @@ mod tests {
         let m = parse_cli_mount("/src:/dst").unwrap();
         assert_eq!(m.source, PathBuf::from("/src"));
         assert_eq!(m.target, PathBuf::from("/dst"));
-        assert_eq!(m.access, AccessMode::ReadOnly);
+        assert!(!m.readwrite);
     }
 
     #[test]
     fn readwrite_mount() {
         let m = parse_cli_mount("/src:/dst:readwrite").unwrap();
-        assert_eq!(m.access, AccessMode::ReadWrite);
+        assert!(m.readwrite);
     }
 
     #[test]
     fn readonly_mount() {
         let m = parse_cli_mount("/src:/dst:readonly").unwrap();
-        assert_eq!(m.access, AccessMode::ReadOnly);
+        assert!(!m.readwrite);
     }
 
     #[test]
