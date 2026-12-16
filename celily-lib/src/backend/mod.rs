@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use crate::mount::AccessMode;
 
 pub mod lxd;
-pub mod mock;
+#[cfg(test)]
+pub(crate) mod mock;
 
 // ---------------------------------------------------------------------------
 // Shared types
