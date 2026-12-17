@@ -43,7 +43,7 @@ from *celily-config*(5).
 	Repeatable. Source paths starting with *~* expand to the host home
 	directory; target paths starting with *~* expand to the container home
 	directory, and must then be absolute, without *..*, and clear of
-	*/run/celily*.
+	*/run/celily*. A socket gets the default _max_connections_.
 	*Every mount source must be under the current user's $HOME directory
 	(a socket: or $XDG_RUNTIME_DIR) and must be listed exactly in the
 	allowlist of its type,* _allowed_dirs_, _allowed_files_ or

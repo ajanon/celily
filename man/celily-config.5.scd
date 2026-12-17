@@ -447,6 +447,13 @@ container management.
 	it must be absolute, without *..*, and clear of */run/celily*, celily's
 	directory in the instance: neither in it nor above it.
 
+*max_connections* = _integer_ (optional, sockets only)
+	Connections forwarded at once, 1 to 64. Past it, the instance's new
+	connections are closed as they come, until one ends. Each costs *celily*
+	two file descriptors and the host service a client: lower it to keep a
+	sandbox from tying up the service. Default: 64. An error on a
+	directory or a file.
+
 Example:
 ```
 [[mounts]]
@@ -466,8 +473,8 @@ the target a symlink to it. For each connection the instance makes there,
 *celily* connects to the source, by path, and passes bytes both ways. A
 restarted service is found again; a service started by systemd socket
 activation starts on the first connection. Any process of the instance
-can connect, 64 connections at once at most. The target must not exist in
-the instance.
+can connect, _max_connections_ at once at most. The target must not exist
+in the instance.
 
 The host service sees *celily*, that is you, as its client: a socket lets
 the sandbox act as you towards that service, within what the service
@@ -491,6 +498,7 @@ allowed_sockets = ["/run/user/1000/dbus-notifications.sock"]
 [[mounts]]
 source = "/run/user/1000/dbus-notifications.sock"
 target = "/run/dbus-notifications.sock"
+max_connections = 4
 ```
 
 # [[volumes]] SECTION
