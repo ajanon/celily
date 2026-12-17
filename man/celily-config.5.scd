@@ -271,7 +271,8 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 *allowed_files* = _[paths]_
 	*Required.* File paths that may be bind-mounted. A leading *~* expands to the
 	host home directory. Same security model as _allowed_dirs_: exact
-	match only, must be under *$HOME*.
+	match only, must be under *$HOME*. A path is listed in one allowlist
+	only, the one of its type: in both, it is an error.
 
 *pass_env* = _[strings]_
 	Names of host environment variables to forward into the container.
