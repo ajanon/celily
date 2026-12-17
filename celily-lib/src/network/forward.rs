@@ -50,10 +50,6 @@ impl SocketForwards {
     /// Listen for each of `sockets` in `dir`, as [`socket_name`] of its
     /// index, open to all: the instance maps no owner of it. Call before
     /// `dir` is mounted, while nothing else reaches it: chmod goes by path.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "NetworkIsolation starts it, next commit")
-    )]
     pub(crate) fn start(dir: &Path, sockets: &[SocketMount]) -> Result<Self, ForwardError> {
         // Built first: a failure drops it, and stops what already runs.
         let mut forwards = Self {

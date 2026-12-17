@@ -17,7 +17,7 @@ use thiserror::Error;
 use crate::backend::{Device, InstanceBackend};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
-use crate::mount::Mount;
+use crate::mount::{Mount, SocketMount};
 use crate::network::NetworkError;
 use crate::network::params::NetworkParams;
 use crate::secrets::{SecretError, SecretProvider};
@@ -138,6 +138,7 @@ pub(crate) struct LaunchConfig {
     pub(crate) kind: InstanceKind,
     pub(crate) distro: DistroKind,
     pub(crate) mounts: Vec<Mount>,
+    pub(crate) sockets: Vec<SocketMount>,
     pub(crate) extra_devices: Vec<Device>,
     pub(crate) container_uid: u32,
     pub(crate) container_gid: u32,

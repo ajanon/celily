@@ -18,7 +18,7 @@ use super::{
 use crate::backend::{Device, InstanceBackend, InstanceConfig};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
-use crate::mount::Mount;
+use crate::mount::{Mount, SocketMount};
 use crate::network::NetworkIsolation;
 use crate::network::params::NetworkParams;
 use crate::secrets::{SecretError, SecretProvider};
@@ -51,6 +51,9 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         /// against a C library the guest has. Read only to push it.
         relay: File,
         #[builder(default)] mounts: Vec<Mount>,
+        /// Host sockets: validated by the caller, like mount sources.
+        #[builder(default)]
+        sockets: Vec<SocketMount>,
         #[builder(default)] extra_devices: Vec<Device>,
         secret_provider: Option<Box<dyn SecretProvider<Error = SecretError>>>,
         #[builder(default = 1000)] container_uid: u32,
@@ -75,6 +78,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             kind,
             distro,
             mounts,
+            sockets,
             extra_devices,
             container_uid,
             container_gid,
@@ -105,9 +109,11 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
 // ---------------------------------------------------------------------------
 
 impl<IB: InstanceBackend> Instance<IB, Prepared> {
-    /// Every mount and volume target, checked before anything is created.
+    /// Every mount, socket and volume target, checked before anything is
+    /// created.
     fn check_targets(&self) -> Result<(), InstanceError<IB::Error>> {
         let mounts = self.config.mounts.iter().map(|mount| &mount.target);
+        let sockets = self.config.sockets.iter().map(|socket| &socket.target);
         let devices = self
             .config
             .extra_devices
@@ -116,7 +122,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
                 Device::Disk { target, .. } | Device::Volume { target, .. } => Some(target),
                 Device::Proxy { .. } => None,
             });
-        for target in mounts.chain(devices) {
+        for target in mounts.chain(sockets).chain(devices) {
             check_target(target).map_err(|reason| InstanceError::InvalidTarget {
                 target: target.clone(),
                 reason,
@@ -188,8 +194,12 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             self.config.keep,
         );
 
-        let (isolation, ca_cert) =
-            NetworkIsolation::setup(&self.config.network, self.secret_provider.as_deref()).await?;
+        let (isolation, ca_cert) = NetworkIsolation::setup(
+            &self.config.network,
+            &self.config.sockets,
+            self.secret_provider.as_deref(),
+        )
+        .await?;
 
         Ok(Instance {
             backend: self.backend,
@@ -256,6 +266,7 @@ mod tests {
                 kind,
                 distro: DistroKind::Arch,
                 mounts,
+                sockets: Vec::new(),
                 extra_devices: vec![Device::Proxy {
                     connect: "unix:/run/user/1000/x.sock".into(),
                     listen: "unix:/home/dev/x.sock".into(),

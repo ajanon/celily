@@ -89,23 +89,23 @@ container-only limits applied to VMs. Drop order: the relay (`Relay`), then
 field declaration order.
 
 **Network isolation**: network isolation is mandatory -- the instance has no
-network interface, only its loopback. Its one way out is proxelar (`proxyapi`,
-see `celily-lib/src/network/proxelar.rs`) running in-process on the celily
-runtime: an HTTP forward proxy, serving a unix socket that a `celily-relay`
-process in the instance passes the guest's connections to. HTTP rules
-(`type = "https"` or `"http"`, one scheme each) are enforced by `CelilyHandler`
-(`network/handler.rs`), which serves unix socket clients only, whatever their
-uid: a guest uid, mapped or not, says nothing. The socket's path is the gate.
-The CA is generated per instance in a 0700 directory under `$XDG_RUNTIME_DIR`,
-removed when `ProxelarGuard` drops. Its `sockets/` subdirectory (0755,
-`http.sock` 0666, bound before the mount: see `ProxelarGuard::start`) is mounted
-read-only at `/run/celily/sockets`, never the 0700 directory itself (the CA key
-is there). celily only listens there: it never connects to or reads anything
-under it. The CA cert is pushed into the instance once systemd is up
-(`lxc file push`, then a trust store rebuild). `Instance::start` then pushes
-`celily-relay` (opened next to `current_exe` by `celily/src/main.rs`, so a
-missing relay fails before anything is created) to `/run/celily/`, and runs it
-as root through `exec_argv`
+network interface, only its loopback. Its ways out are socket mounts (below) and
+proxelar (`proxyapi`, see `celily-lib/src/network/proxelar.rs`) running
+in-process on the celily runtime: an HTTP forward proxy, serving a unix socket
+that a `celily-relay` process in the instance passes the guest's connections to.
+HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
+`CelilyHandler` (`network/handler.rs`), which serves unix socket clients only,
+whatever their uid: a guest uid, mapped or not, says nothing. The socket's path
+is the gate. The CA is generated per instance in a 0700 directory under
+`$XDG_RUNTIME_DIR`, removed when `ProxelarGuard` drops. Its `sockets/`
+subdirectory (0755, `http.sock` 0666, bound before the mount: see
+`ProxelarGuard::start`) is mounted read-only at `/run/celily/sockets`, never the
+0700 directory itself (the CA key is there). celily only listens there: it never
+connects to or reads anything under it. The CA cert is pushed into the instance
+once systemd is up (`lxc file push`, then a trust store rebuild).
+`Instance::start` then pushes `celily-relay` (opened next to `current_exe` by
+`celily/src/main.rs`, so a missing relay fails before anything is created) to
+`/run/celily/`, and runs it as root through `exec_argv`
 (`celily-relay 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`) until its
 `listening on` line. `Relay` (`network/relay.rs`) holds the relay's stdin open
 (it exits at EOF, so it dies with `lxc exec`) and logs its stderr and its end. A
@@ -120,17 +120,19 @@ stopped before the instance is deleted (its end would be logged as a failure
 otherwise), and the instance deleted before proxelar stops and removes the
 directory the instance mounts.
 
-**Socket mounts** (`celily-lib/src/network/forward.rs`): `SocketForwards::start`
-forwards each `SocketMount` (host socket, guest target, `max_connections`): it
-binds `mount-<index>.sock` (0666) in a directory, before anything else reaches
-it. Per accepted connection: a permit of the mount's semaphore (none left:
+**Socket mounts** (`celily-lib/src/network/forward.rs`): a `SocketMount` (host
+socket, guest target, `max_connections`) reaches the instance through the same
+`sockets/` directory. `SocketForwards::start`, in `NetworkIsolation::setup`
+right after proxelar's, binds `mount-<index>.sock` (0666) there, before the
+mount. Per accepted connection: a permit of the mount's semaphore (none left:
 closed at once), a connection to the host socket by path, each time (a restarted
 service is found again; ceiling: resolved again after a single check), then
 `copy_bidirectional`. Bytes only: nothing reads ancillary data, so the kernel
 drops the fds a guest sends (`file_descriptors_are_not_forwarded`). Warnings
 come once per streak (full, unreachable): the instance picks how many, and the
-log is the user's terminal. The library takes sources as given: the caller
-validates them.
+log is the user's terminal. `NetworkIsolation` declares `sockets` before
+`proxy`: the forwards stop before their directory goes. The library takes
+sources as given: the caller validates them.
 
 **DNS**: none. Names do not resolve in the instance, and the guest's resolver is
 left as it is (a systemd-resolved says the network is down: lookups fail at
@@ -211,11 +213,11 @@ returns the canonical form -- the original path in the `Mount` struct is
 replaced with the canonical one. Sources and allowlist entries are canonicalized
 with `canonicalize_in_home`, which refuses any symlink under `$HOME` on the way:
 sandbox output can carry symlinks to the host (a worktree commit, checked out),
-and the next run would follow one. Targets (mounts, the project, volumes) are
-the library's to check, in `Instance::init` before anything is created
-(`check_target`): absolute, no `..`, clear of `/run/celily` (`CELILY_DIR`, where
-celily puts its sockets and the relay). Lexical: a mistake guard, not a host
-boundary.
+and the next run would follow one. Targets (mounts, sockets, the project,
+volumes) are the library's to check, in `Instance::init` before anything is
+created (`check_target`): absolute, no `..`, clear of `/run/celily`
+(`CELILY_DIR`, where celily puts its sockets and the relay). Lexical: a mistake
+guard, not a host boundary.
 
 **Mount validation security model** (`validate_mount_source` in
 `celily/src/validate/mount.rs`):
