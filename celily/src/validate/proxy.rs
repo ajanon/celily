@@ -77,8 +77,12 @@ pub fn validate_proxy_connect(
 fn forbidden_sockets(home: &Path, runtime_dir: &Path) -> Vec<Forbidden> {
     let mut list = Vec::new();
 
-    // SSH agent sockets: in the home directory, and openssh's own user unit.
-    list.extend(Forbidden::under(home, ".ssh/agent", "~/.ssh/agent"));
+    // SSH: ~/.ssh whole, for agent sockets and ControlMaster sockets (an open
+    // master is a session to its host, no credentials asked), whatever their
+    // name. Then openssh's own user unit for the agent.
+    // Ceiling: a ControlPath elsewhere ($XDG_RUNTIME_DIR/ssh-%C) is not
+    // covered: its name is the user's choice.
+    list.extend(Forbidden::under(home, ".ssh", "~/.ssh"));
     list.extend(Forbidden::under(
         runtime_dir,
         "ssh-agent.socket",
@@ -163,7 +167,8 @@ mod tests {
         let tmp = tmp.path().canonicalize().unwrap();
         let under = |label| format!("path is under {label} (forbidden)");
         let cases = [
-            ("home/.ssh/agent/s.1", Some(under("~/.ssh/agent"))),
+            ("home/.ssh/agent/s.1", Some(under("~/.ssh"))),
+            ("home/.ssh/cm-0123abcd", Some(under("~/.ssh"))),
             (
                 "run/ssh-agent.socket",
                 Some(under("$XDG_RUNTIME_DIR/ssh-agent.socket")),
