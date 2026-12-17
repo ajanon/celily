@@ -109,25 +109,6 @@ impl LxcBackend {
                     map.insert("readonly".into(), "true".into());
                 }
             },
-            Device::Proxy {
-                connect,
-                listen,
-                uid,
-                gid,
-                host_uid,
-                host_gid,
-                mode,
-            } => {
-                map.insert("type".into(), "proxy".into());
-                map.insert("bind".into(), "instance".into());
-                map.insert("connect".into(), connect.clone());
-                map.insert("listen".into(), listen.clone());
-                map.insert("mode".into(), mode.clone());
-                map.insert("uid".into(), uid.to_string());
-                map.insert("gid".into(), gid.to_string());
-                map.insert("security.uid".into(), host_uid.to_string());
-                map.insert("security.gid".into(), host_gid.to_string());
-            },
         }
         map
     }

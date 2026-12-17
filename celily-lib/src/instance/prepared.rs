@@ -114,14 +114,9 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
     fn check_targets(&self) -> Result<(), InstanceError<IB::Error>> {
         let mounts = self.config.mounts.iter().map(|mount| &mount.target);
         let sockets = self.config.sockets.iter().map(|socket| &socket.target);
-        let devices = self
-            .config
-            .extra_devices
-            .iter()
-            .filter_map(|device| match device {
-                Device::Disk { target, .. } | Device::Volume { target, .. } => Some(target),
-                Device::Proxy { .. } => None,
-            });
+        let devices = self.config.extra_devices.iter().map(|device| match device {
+            Device::Disk { target, .. } | Device::Volume { target, .. } => target,
+        });
         for target in mounts.chain(sockets).chain(devices) {
             check_target(target).map_err(|reason| InstanceError::InvalidTarget {
                 target: target.clone(),
@@ -267,14 +262,10 @@ mod tests {
                 distro: DistroKind::Arch,
                 mounts,
                 sockets: Vec::new(),
-                extra_devices: vec![Device::Proxy {
-                    connect: "unix:/run/user/1000/x.sock".into(),
-                    listen: "unix:/home/dev/x.sock".into(),
-                    uid: 1000,
-                    gid: 1000,
-                    host_uid: 1000,
-                    host_gid: 1000,
-                    mode: "0600".into(),
+                extra_devices: vec![Device::Volume {
+                    name: "vol".into(),
+                    target: "/home/dev/vol".into(),
+                    access: crate::mount::AccessMode::ReadOnly,
                 }],
                 container_uid: 1000,
                 container_gid: 1000,

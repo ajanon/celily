@@ -26,20 +26,6 @@ pub enum Device {
         target: PathBuf,
         access: AccessMode,
     },
-    /// Unix socket proxy, listening in the instance and connecting on the
-    /// host.
-    Proxy {
-        /// LXD/Incus proxy connect string (e.g. `unix:/run/user/1000/sock`).
-        connect: String,
-        /// LXD/Incus proxy listen string (e.g. `unix:/run/sock`).
-        listen: String,
-        uid: u32,
-        gid: u32,
-        host_uid: u32,
-        host_gid: u32,
-        /// File mode for the socket inside the instance (e.g. `"0600"`).
-        mode: String,
-    },
 }
 
 /// Parameters for creating an instance.
