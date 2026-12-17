@@ -1,9 +1,10 @@
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use tracing::warn;
 
+use super::initialized::CELILY_DIR;
 use super::{
     Initialized,
     Instance,
@@ -12,6 +13,7 @@ use super::{
     InstanceKind,
     LaunchConfig,
     Running,
+    TargetError,
 };
 use crate::backend::{Device, InstanceBackend, InstanceConfig};
 use crate::distro::DistroKind;
@@ -103,6 +105,26 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
 // ---------------------------------------------------------------------------
 
 impl<IB: InstanceBackend> Instance<IB, Prepared> {
+    /// Every mount and volume target, checked before anything is created.
+    fn check_targets(&self) -> Result<(), InstanceError<IB::Error>> {
+        let mounts = self.config.mounts.iter().map(|mount| &mount.target);
+        let devices = self
+            .config
+            .extra_devices
+            .iter()
+            .filter_map(|device| match device {
+                Device::Disk { target, .. } | Device::Volume { target, .. } => Some(target),
+                Device::Proxy { .. } => None,
+            });
+        for target in mounts.chain(devices) {
+            check_target(target).map_err(|reason| InstanceError::InvalidTarget {
+                target: target.clone(),
+                reason,
+            })?;
+        }
+        Ok(())
+    }
+
     /// Mounts, then caller-built devices. File mounts are skipped on VMs;
     /// names keep their index, so a skip leaves a gap.
     fn assemble_devices(&self) -> Vec<(String, Device)> {
@@ -135,6 +157,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         if self.config.kind == InstanceKind::Vm {
             return Err(InstanceError::VmUnsupported);
         }
+        self.check_targets()?;
 
         // Build backend config and create the instance.
         let instance_config = InstanceConfig {
@@ -185,6 +208,27 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
     }
 }
 
+/// Whether celily can place `target`: absolute, no `..`, and clear of
+/// [`CELILY_DIR`], neither in it nor above it. Lexical only: a symlink in the
+/// guest can still lead there. It catches configuration mistakes, it does not
+/// protect the host.
+fn check_target(target: &Path) -> Result<(), TargetError> {
+    if !target.is_absolute() {
+        return Err(TargetError::Relative);
+    }
+    if target
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
+        return Err(TargetError::ParentDir);
+    }
+    let celily = Path::new(CELILY_DIR);
+    if target.starts_with(celily) || celily.starts_with(target) {
+        return Err(TargetError::CelilyDir);
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // tests
 // ---------------------------------------------------------------------------
@@ -198,6 +242,7 @@ mod tests {
     use super::*;
     use crate::backend::mock::MockInstanceBackend;
     use crate::distro::DistroKind;
+    use crate::instance::initialized::{RELAY_PATH, SOCKETS_DIR};
     use crate::limits::Limits;
     use crate::network::params::NetworkParams;
 
@@ -302,5 +347,59 @@ mod tests {
                 ("extra0".into(), inst.config.extra_devices[0].clone()),
             ]
         );
+    }
+
+    #[test]
+    fn check_target_keeps_clear_of_celily_dir() {
+        let cases = [
+            ("/home/dev/x", Ok(())),
+            ("/run/user/1000/bus", Ok(())),
+            ("/run/celilyx", Ok(())),
+            ("/home/dev/./x", Ok(())),
+            ("x", Err(TargetError::Relative)),
+            ("~/x", Err(TargetError::Relative)),
+            ("/run/x/../celily/x", Err(TargetError::ParentDir)),
+            ("/", Err(TargetError::CelilyDir)),
+            ("/run", Err(TargetError::CelilyDir)),
+            ("/run/celily", Err(TargetError::CelilyDir)),
+            ("/run//celily/", Err(TargetError::CelilyDir)),
+            (
+                "/run/celily/sockets/mount-0.sock",
+                Err(TargetError::CelilyDir),
+            ),
+            (SOCKETS_DIR, Err(TargetError::CelilyDir)),
+            (RELAY_PATH, Err(TargetError::CelilyDir)),
+        ];
+        for (target, expected) in cases {
+            assert_eq!(check_target(Path::new(target)), expected, "{target}");
+        }
+    }
+
+    /// A bad target, here a volume's, stops `init` before the backend is
+    /// called.
+    #[tokio::test]
+    async fn init_refuses_a_bad_target_first() {
+        let mut inst = instance(InstanceKind::Container, Vec::new());
+        inst.config.extra_devices.push(Device::Volume {
+            name: "vol".into(),
+            target: "/run/celily/vol".into(),
+            access: crate::mount::AccessMode::ReadOnly,
+        });
+        let backend = Arc::clone(&inst.backend);
+
+        let Err(err) = inst.init().await else {
+            panic!("init accepted /run/celily/vol");
+        };
+        assert!(
+            matches!(
+                err,
+                InstanceError::InvalidTarget {
+                    reason: TargetError::CelilyDir,
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        assert!(backend.calls.lock().unwrap().is_empty());
     }
 }

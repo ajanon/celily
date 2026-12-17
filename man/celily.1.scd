@@ -41,7 +41,8 @@ from *celily-config*(5).
 	Bind-mount a host directory or file into the container, read-only.
 	Repeatable. Source paths starting with *~* expand to the host home
 	directory; target paths starting with *~* expand to the container home
-	directory.
+	directory, and must then be absolute, without *..*, and clear of
+	*/run/celily*.
 	*Every mount source must be under the current user's $HOME directory
 	and must be listed exactly in* _allowed_dirs_ *or* _allowed_files_ *(see*
 	*celily-config*(5)*).* *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*,

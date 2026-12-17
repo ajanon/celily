@@ -49,6 +49,26 @@ pub enum InstanceError<BE: std::error::Error + Send + Sync + 'static> {
     /// Ceiling until a vsock transport exists.
     #[error("VMs are not supported: the instance reaches celily through unix sockets")]
     VmUnsupported,
+
+    /// A mount or volume target celily cannot place.
+    #[error("mount target {}: {reason}", target.display())]
+    InvalidTarget {
+        target: PathBuf,
+        reason: TargetError,
+    },
+}
+
+/// Why celily cannot place a mount or volume target.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum TargetError {
+    #[error("must be absolute")]
+    Relative,
+    /// `/run/x/../celily` would get past [`Self::CelilyDir`].
+    #[error("must not contain `..`")]
+    ParentDir,
+    /// In celily's directory in the instance, or above it.
+    #[error("overlaps /run/celily, celily's directory in the instance")]
+    CelilyDir,
 }
 
 impl<BE: std::error::Error + Send + Sync + 'static> InstanceError<BE> {

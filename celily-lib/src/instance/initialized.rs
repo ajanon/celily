@@ -10,13 +10,17 @@ use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend};
 use crate::network::{HTTP_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError};
 
+/// celily's directory in the instance: everything it places there, and
+/// nothing else, so no mount or volume target may overlap it.
+pub(super) const CELILY_DIR: &str = "/run/celily";
+
 /// celily's sockets in the instance: mount point and device name.
-const SOCKETS_DIR: &str = "/run/celily/sockets";
+pub(super) const SOCKETS_DIR: &str = "/run/celily/sockets";
 const SOCKETS_DEVICE: &str = "celily-sockets";
 
 /// Where `celily-relay` is pushed in the instance: gone with a reboot, like
 /// the relay process.
-const RELAY_PATH: &str = "/run/celily/celily-relay";
+pub(super) const RELAY_PATH: &str = "/run/celily/celily-relay";
 
 /// Where the HTTP relay listens: the proxy of the instance's clients
 /// (`HTTP_PROXY`).

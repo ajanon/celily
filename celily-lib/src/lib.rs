@@ -19,6 +19,7 @@ pub use instance::{
     Prepared,
     Running,
     SystemState,
+    TargetError,
 };
 pub use limits::Limits;
 pub use mount::{AccessMode, Mount};

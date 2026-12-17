@@ -199,7 +199,11 @@ returns the canonical form -- the original path in the `Mount` struct is
 replaced with the canonical one. Sources and allowlist entries are canonicalized
 with `canonicalize_in_home`, which refuses any symlink under `$HOME` on the way:
 sandbox output can carry symlinks to the host (a worktree commit, checked out),
-and the next run would follow one.
+and the next run would follow one. Targets (mounts, the project, volumes) are
+the library's to check, in `Instance::init` before anything is created
+(`check_target`): absolute, no `..`, clear of `/run/celily` (`CELILY_DIR`, where
+celily puts its sockets and the relay). Lexical: a mistake guard, not a host
+boundary.
 
 **Mount validation security model** (`validate_mount_source` in
 `celily/src/validate/mount.rs`):
