@@ -22,9 +22,10 @@ pub use instance::{
     TargetError,
 };
 pub use limits::Limits;
-pub use mount::{AccessMode, Mount};
+pub use mount::{AccessMode, Mount, SocketMount};
 pub use network::{
     AuthConfig,
+    ForwardError,
     HttpScheme,
     NetworkError,
     NetworkIsolation,
@@ -35,6 +36,7 @@ pub use network::{
     QuotaConfig,
     Relay,
     RelayError,
+    SocketForwards,
 };
 pub use secrets::{Providers, SecretError, SecretProvider};
 pub use util::{CleanupDir, CleanupPath};

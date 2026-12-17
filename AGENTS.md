@@ -120,6 +120,18 @@ stopped before the instance is deleted (its end would be logged as a failure
 otherwise), and the instance deleted before proxelar stops and removes the
 directory the instance mounts.
 
+**Socket mounts** (`celily-lib/src/network/forward.rs`): `SocketForwards::start`
+forwards each `SocketMount` (host socket, guest target, `max_connections`): it
+binds `mount-<index>.sock` (0666) in a directory, before anything else reaches
+it. Per accepted connection: a permit of the mount's semaphore (none left:
+closed at once), a connection to the host socket by path, each time (a restarted
+service is found again; ceiling: resolved again after a single check), then
+`copy_bidirectional`. Bytes only: nothing reads ancillary data, so the kernel
+drops the fds a guest sends (`file_descriptors_are_not_forwarded`). Warnings
+come once per streak (full, unreachable): the instance picks how many, and the
+log is the user's terminal. The library takes sources as given: the caller
+validates them.
+
 **DNS**: none. Names do not resolve in the instance, and the guest's resolver is
 left as it is (a systemd-resolved says the network is down: lookups fail at
 once). Clients behind the HTTP proxy send it the names they connect to. celily
