@@ -241,7 +241,8 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 *project_target* = _string_
 	Target path inside the container for the project bind-mount. A leading
 	*~* expands to the container home directory. Absolute paths and paths
-	outside the container home are allowed -- the container is ephemeral. This
+	outside the container home are allowed -- the container is ephemeral --
+	under the rules of a *[[mounts]]* _target_. This
 	also sets the working directory for the command run inside the container.
 	Default: *~/project*.
 
@@ -423,7 +424,9 @@ allowlists.
 
 *target* = _path_ (required)
 	Mount point inside the container. A leading *~* expands to the container
-	home directory (_/home/_*user* or _/root_ with *--root*).
+	home directory (_/home/_*user* or _/root_ with *--root*). Once expanded,
+	it must be absolute, without *..*, and clear of */run/celily*, celily's
+	directory in the instance: neither in it nor above it.
 
 Example:
 ```
@@ -454,7 +457,8 @@ Deleting the instance leaves them untouched.
 
 *target* = _path_ (required)
 	Mount point inside the instance. A leading *~* expands to the container
-	home directory (_/home/_*user* or _/root_ with *--root*).
+	home directory (_/home/_*user* or _/root_ with *--root*). Same rules as
+	a *[[mounts]]* _target_.
 
 *access* = _string_ (optional)
 	Set to *"readwrite"* for read-write access. Default: *"readonly"*.
