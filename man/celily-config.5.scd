@@ -566,17 +566,20 @@ including the header of _auth_, if set. Allowing both takes two rules.
 	port of its scheme. When absent, only that default port is allowed:
 	_[443]_ for *https*, _[80]_ for *http*. An empty list is an error.
 
-*path_prefixes* = _[strings]_ (optional)
-	Path prefixes to restrict the rule to (e.g. _["/v2"]_). A prefix
-	matches whole path segments -- _/v2_ matches _/v2_ and _/v2/foo_
-	but not _/v20_, and _/v2/_ matches only below _/v2_. The rule
-	matches if the request path starts with any of the listed prefixes.
-	A path with a segment that a server could read as _._ or _.._ never
-	matches, since it could resolve outside the prefix: even percent-encoded
-	(_%2e%2e_), delimited by _%2f_ or a backslash, or followed by
-	_;parameters_. Neither does a path still holding a _%_ once decoded
-	(_%252e_).
-	When absent, the entire host is allowed. An empty list is an error.
+*path_prefixes* = _[strings]_ (required)
+	Path prefixes to restrict the rule to (e.g. _["/v2"]_). _["/"]_
+	allows every path: allowing a whole host is a choice to write
+	down, especially with _auth_, which then reaches every endpoint of
+	the host, any that echoes request headers included. Every prefix
+	starts with _/_. A missing key or an empty list is an error.
+	A prefix matches whole path segments -- _/v2_ matches _/v2_ and
+	_/v2/foo_ but not _/v20_, and _/v2/_ matches only below _/v2_. The
+	rule matches if the request path starts with any of the listed
+	prefixes. Unless the list holds _/_, a path with a segment that a
+	server could read as _._ or _.._ never matches, since it could
+	resolve outside the prefix: even percent-encoded (_%2e%2e_),
+	delimited by _%2f_ or a backslash, or followed by _;parameters_.
+	Neither does a path still holding a _%_ once decoded (_%252e_).
 
 *methods* = _[strings]_ (optional)
 	Allowed HTTP methods (e.g. _["GET", "HEAD"]_). When absent,
@@ -595,6 +598,7 @@ Example with non-default methods:
 [[network.allow]]
 type = "https"
 host = "api.example.com"
+path_prefixes = ["/"]
 methods = ["GET", "HEAD", "POST", "PUT"]
 ```
 
@@ -648,6 +652,7 @@ Example:
 [[network.allow]]
 type = "https"
 host = "api.openai.com"
+path_prefixes = ["/v1"]
 quota = { max_requests = 1000, window = "1h" }
 ```
 
@@ -658,6 +663,7 @@ A whole section:
 [[network.allow]]
 type = "https"
 host = "api.github.com"
+path_prefixes = ["/repos/example"]
 methods = ["GET", "HEAD"]
 
 [[network.allow]]
@@ -671,10 +677,12 @@ quota = { max_requests = 1000, window = "1h" }
 [[network.allow]]
 type = "https"
 host = "docs.github.com"
+path_prefixes = ["/"]
 
 [[network.allow]]
 type = "http"
 host = "cache.example.internal"
+path_prefixes = ["/"]
 ports = [8080]
 ```
 

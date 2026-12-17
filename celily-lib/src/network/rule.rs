@@ -73,7 +73,9 @@ pub enum NetworkRule {
         /// without a port is to the default port of its scheme.
         ports: Vec<u16>,
         /// Path prefixes the request path must start with. When absent,
-        /// all paths match; an empty list matches none.
+        /// all paths match. When present, the path must also be free of
+        /// anything a server could resolve outside the prefix (dot
+        /// segments, double encoding); an empty list matches none.
         path_prefixes: Option<Vec<String>>,
         auth: Option<AuthConfig>,
         /// Static HTTP headers to inject on matching requests.

@@ -75,15 +75,13 @@ impl ConfigHttpRule {
             methods,
             quota,
         } = self;
-        // `path_prefixes = []` reads as "no path" but would allow all of
-        // them, `methods = []` would never match: leaving the key out is the
-        // way to get the default.
-        for (key, list) in [("path_prefixes", &path_prefixes), ("methods", &methods)] {
-            if list.as_ref().is_some_and(Vec::is_empty) {
-                return Err(ConfigError::Validation(format!(
-                    "allow rule for {host}: {key} is empty (leave it out for the default)"
-                )));
-            }
+        let path_prefixes = Self::path_prefixes(&host, path_prefixes)?;
+        // `methods = []` would never match: leaving the key out is the way to
+        // get the default.
+        if methods.as_ref().is_some_and(Vec::is_empty) {
+            return Err(ConfigError::Validation(format!(
+                "allow rule for {host}: methods is empty (leave it out for the default)"
+            )));
         }
         if ports.as_ref().is_some_and(Vec::is_empty) {
             return Err(ConfigError::Validation(format!(
@@ -108,6 +106,33 @@ impl ConfigHttpRule {
             methods,
             quota,
         })
+    }
+
+    /// The library's prefixes: `None` for every path.
+    ///
+    /// Every rule names its paths: the other keys default to the narrow
+    /// choice, and a whole host (with `auth`, every endpoint it has) is a
+    /// choice to write down. `["/"]` is every path and nothing else: no path
+    /// leaves `/`, so the dot-segment check would only refuse legitimate ones.
+    fn path_prefixes(
+        host: &str,
+        path_prefixes: Option<Vec<String>>,
+    ) -> Result<Option<Vec<String>>, ConfigError> {
+        let invalid =
+            |why: String| ConfigError::Validation(format!("allow rule for {host}: {why}"));
+        let every_path = "([\"/\"] allows every path)";
+        let path_prefixes = path_prefixes
+            .ok_or_else(|| invalid(format!("path_prefixes is missing {every_path}")))?;
+        if path_prefixes.is_empty() {
+            return Err(invalid(format!("path_prefixes is empty {every_path}")));
+        }
+        // A request path starts with `/`: any other prefix never matches.
+        if let Some(prefix) = path_prefixes.iter().find(|p| !p.starts_with('/')) {
+            return Err(invalid(format!(
+                "path prefix {prefix:?} does not start with `/`"
+            )));
+        }
+        Ok((!path_prefixes.iter().any(|p| p == "/")).then_some(path_prefixes))
     }
 }
 
@@ -164,6 +189,7 @@ mod tests {
 [[allow]]
 type = "http"
 host = "api.example.com"
+path_prefixes = ["/"]
 quota = { max_requests = 1000, window = "1h" }
 "#;
         let nc: NetworkConfig = toml::from_str(toml).unwrap();
@@ -189,6 +215,7 @@ quota = { max_requests = 1000, window = "1h" }
 [[allow]]
 type = "http"
 host = "api.example.com"
+path_prefixes = ["/"]
 quota = { max_requests = 0, window = "1h" }
 "#;
         let nc: NetworkConfig = toml::from_str(toml).unwrap();
@@ -201,8 +228,8 @@ quota = { max_requests = 0, window = "1h" }
     fn quota_windows_are_whole_seconds() {
         let window = |window: &str| {
             let toml = format!(
-                "[[allow]]\ntype = \"http\"\nhost = \"a\"\nquota = {{ max_requests = 1, window = \
-                 \"{window}\" }}\n"
+                "[[allow]]\ntype = \"http\"\nhost = \"a\"\npath_prefixes = [\"/\"]\nquota = {{ \
+                 max_requests = 1, window = \"{window}\" }}\n"
             );
             let nc: NetworkConfig = toml::from_str(&toml).unwrap();
             let rule = nc.allow.into_iter().next().unwrap().into_library();
@@ -223,7 +250,9 @@ quota = { max_requests = 0, window = "1h" }
     #[test]
     fn http_and_https_types_set_the_scheme() {
         for (kind, expected) in [("http", HttpScheme::Http), ("https", HttpScheme::Https)] {
-            let toml = format!("[[allow]]\ntype = \"{kind}\"\nhost = \"a.example\"\n");
+            let toml = format!(
+                "[[allow]]\ntype = \"{kind}\"\nhost = \"a.example\"\npath_prefixes = [\"/\"]\n"
+            );
             let nc: NetworkConfig = toml::from_str(&toml).unwrap();
             let rule = nc.allow.into_iter().next().unwrap().into_library().unwrap();
             let NetworkRule::Http { scheme, .. } = rule;
@@ -237,7 +266,8 @@ quota = { max_requests = 0, window = "1h" }
     #[test]
     fn ports_default_to_the_scheme_port() {
         let ports = |rule: &str| {
-            let nc: NetworkConfig = toml::from_str(&format!("[[allow]]\n{rule}\n")).unwrap();
+            let toml = format!("[[allow]]\n{rule}\npath_prefixes = [\"/\"]\n");
+            let nc: NetworkConfig = toml::from_str(&toml).unwrap();
             let rule = nc.allow.into_iter().next().unwrap().into_library();
             rule.map(|NetworkRule::Http { ports, .. }| ports)
                 .map_err(|e| e.to_string())
@@ -252,14 +282,41 @@ quota = { max_requests = 0, window = "1h" }
         assert!(err.contains("host has a port"), "{err}");
     }
 
+    /// `keys` (TOML) in an `http` rule for `a.example`, converted.
+    fn http_rule(keys: &str) -> Result<NetworkRule, String> {
+        let toml = format!("[[allow]]\ntype = \"http\"\nhost = \"a.example\"\n{keys}\n");
+        let nc: NetworkConfig = toml::from_str(&toml).unwrap();
+        let rule = nc.allow.into_iter().next().unwrap();
+        rule.into_library().map_err(|e| e.to_string())
+    }
+
     #[test]
     fn rejects_empty_lists() {
-        for key in ["path_prefixes", "methods", "ports"] {
-            let toml = format!("[[allow]]\ntype = \"http\"\nhost = \"a.example\"\n{key} = []\n");
-            let nc: NetworkConfig = toml::from_str(&toml).unwrap();
-            let rule = nc.allow.into_iter().next().unwrap();
-            let err = rule.into_library().unwrap_err().to_string();
+        for (keys, key) in [
+            ("path_prefixes = []", "path_prefixes"),
+            ("path_prefixes = [\"/\"]\nmethods = []", "methods"),
+            ("path_prefixes = [\"/\"]\nports = []", "ports"),
+        ] {
+            let err = http_rule(keys).unwrap_err();
             assert!(err.contains(&format!("a.example: {key} is empty")), "{err}");
+        }
+    }
+
+    #[test]
+    fn path_prefixes_are_required_and_slash_is_every_path() {
+        let prefixes = |keys: &str| {
+            http_rule(keys).map(|NetworkRule::Http { path_prefixes, .. }| path_prefixes)
+        };
+        assert_eq!(prefixes("path_prefixes = [\"/\"]"), Ok(None));
+        assert_eq!(prefixes("path_prefixes = [\"/v1\", \"/\"]"), Ok(None));
+        let v1 = Some(vec!["/v1".to_owned()]);
+        assert_eq!(prefixes("path_prefixes = [\"/v1\"]"), Ok(v1));
+        let err = prefixes("").unwrap_err();
+        assert!(err.contains("a.example: path_prefixes is missing"), "{err}");
+        for prefix in ["v1", ""] {
+            let err = prefixes(&format!("path_prefixes = [\"/v1\", \"{prefix}\"]")).unwrap_err();
+            let expected = format!("path prefix {prefix:?} does not start with `/`");
+            assert!(err.contains(&expected), "{err}");
         }
     }
 }
