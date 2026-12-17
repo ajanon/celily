@@ -242,7 +242,8 @@ guard, not a host boundary.
 
 It returns a `ValidatedSource`, read from the type on disk once: `Bind` becomes
 a `Mount` (bind mount), `Forward` a `SocketMount` (forwarded, see Socket mounts
-above) with `MAX_CONNECTIONS` (`context.rs`).
+above). `max_connections` (`config/mount.rs`) is checked there too: refused on a
+`Bind`, at most `MAX_CONNECTIONS` (`context.rs`), the default.
 
 Empty allowlists are fine: nothing can be mounted then, and an instance that
 mounts nothing (no project, no `[[mounts]]`) never calls
@@ -337,7 +338,7 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   bind-mount (default: `~/project`)
 - `[[mounts]]` -- added to every container (source/target paths are
   tilde-expanded): directories and files bind-mounted read-only like every bind
-  mount, unix sockets forwarded
+  mount, unix sockets forwarded (`max_connections`, sockets only)
 - `[[volumes]]` -- existing custom storage volumes of the `[backend]` pool,
   attached to every instance (`name`, `target`, `access`: `"readonly"` (default)
   or `"readwrite"`). Kept off the host filesystem, with their own size; celily

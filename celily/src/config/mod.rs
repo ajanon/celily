@@ -1,6 +1,7 @@
 pub mod backend;
 pub mod limits;
 pub mod merge_strategy;
+pub mod mount;
 pub mod network;
 pub mod proxy;
 pub mod validation;
@@ -11,13 +12,14 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use celily_lib::{DistroKind, InstanceKind, Mount};
+use celily_lib::{DistroKind, InstanceKind};
 use merge::Merge;
 use serde::Deserialize;
 use tracing::{info, warn};
 
 pub use self::backend::{BackendConfig, BackendKind};
 pub use self::limits::Limits;
+pub use self::mount::ConfigMount;
 pub use self::network::NetworkConfig;
 use self::validation::{validate_config_dirs, validate_node_permissions};
 pub use self::volume::Volume;
@@ -75,7 +77,7 @@ pub struct Config {
     #[merge(strategy = Merge::merge)]
     pub limits: Limits,
     #[merge(strategy = ::merge::vec::append)]
-    pub mounts: Vec<Mount>,
+    pub mounts: Vec<ConfigMount>,
     /// Absolute directory paths that may be bind-mounted. Must be an exact
     /// match (not a subtree).
     #[merge(strategy = ::merge::vec::append)]
@@ -646,16 +648,18 @@ mod tests {
     #[test]
     fn vec_concatenation() {
         let mut default = Config {
-            mounts: vec![Mount {
+            mounts: vec![ConfigMount {
                 source: "/src-a".into(),
                 target: "/tgt-a".into(),
+                max_connections: None,
             }],
             ..Config::default()
         };
         let profile = Config {
-            mounts: vec![Mount {
+            mounts: vec![ConfigMount {
                 source: "/src-b".into(),
                 target: "/tgt-b".into(),
+                max_connections: None,
             }],
             ..Config::default()
         };

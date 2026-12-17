@@ -18,7 +18,8 @@ use crate::validate::{
     validate_proxy_connect,
 };
 
-/// Connections a socket mount forwards at once.
+/// Connections a socket mount forwards at once: the default, and the most
+/// `max_connections` may ask for.
 pub const MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 
 /// All configuration and runtime state resolved from CLI args, config files,
@@ -145,21 +146,30 @@ pub fn resolve_context(
     };
 
     // Bind mounts and sockets alike: their type on disk tells them apart.
-    let mut requested: Vec<Mount> = Vec::new();
+    // Each with its max_connections, sockets only: checked once the type is
+    // known.
+    let mut requested: Vec<(Mount, Option<NonZeroUsize>)> = Vec::new();
     if mount_project {
-        requested.push(Mount {
+        let project = Mount {
             source: cwd.to_path_buf(),
             target: project_target.clone(),
-        });
+        };
+        requested.push((project, None));
     }
 
-    requested.extend(cfg.mounts.iter().map(|m| Mount {
-        source: expand_tilde(&m.source, home),
-        target: expand_tilde(&m.target, &container_home),
+    requested.extend(cfg.mounts.iter().map(|m| {
+        let mount = Mount {
+            source: expand_tilde(&m.source, home),
+            target: expand_tilde(&m.target, &container_home),
+        };
+        (mount, m.max_connections)
     }));
-    requested.extend(args.cli_mounts.iter().map(|m| Mount {
-        source: expand_tilde(&m.source, home),
-        target: expand_tilde(&m.target, &container_home),
+    requested.extend(args.cli_mounts.iter().map(|m| {
+        let mount = Mount {
+            source: expand_tilde(&m.source, home),
+            target: expand_tilde(&m.target, &container_home),
+        };
+        (mount, None)
     }));
 
     // Pre-canonicalize allowlists once so validate_mount_source doesn't
@@ -214,7 +224,7 @@ pub fn resolve_context(
     let forbidden = forbidden_paths(home_canon, config_dir, &runtime_dir)?;
     let mut mounts = Vec::new();
     let mut sockets = Vec::new();
-    for mount in requested {
+    for (mount, max_connections) in requested {
         let source = validate_mount_source(
             &mount.source,
             home_canon,
@@ -225,15 +235,32 @@ pub fn resolve_context(
             &canon_allowed_sockets,
         )?;
         match source {
-            ValidatedSource::Bind(source) => mounts.push(Mount {
-                source,
-                target: mount.target,
-            }),
-            ValidatedSource::Forward(source) => sockets.push(SocketMount {
-                source,
-                target: mount.target,
-                max_connections: MAX_CONNECTIONS,
-            }),
+            ValidatedSource::Bind(source) => {
+                if max_connections.is_some() {
+                    bail!(
+                        "{}: max_connections is for sockets, not directories or files",
+                        mount.source.display(),
+                    );
+                }
+                mounts.push(Mount {
+                    source,
+                    target: mount.target,
+                });
+            },
+            ValidatedSource::Forward(source) => {
+                let max_connections = max_connections.unwrap_or(MAX_CONNECTIONS);
+                if max_connections > MAX_CONNECTIONS {
+                    bail!(
+                        "{}: max_connections is at most {MAX_CONNECTIONS}, got {max_connections}",
+                        mount.source.display(),
+                    );
+                }
+                sockets.push(SocketMount {
+                    source,
+                    target: mount.target,
+                    max_connections,
+                });
+            },
         }
     }
 
@@ -492,6 +519,50 @@ mod tests {
                 (&b, "/run/b.sock", MAX_CONNECTIONS)
             ]
         );
+    }
+
+    /// `max_connections`: 1 to [`MAX_CONNECTIONS`], on a socket only.
+    #[test]
+    fn max_connections() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let config_dir = home.join(".config");
+        let dir = home.join("dir");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = home.join("a.sock");
+        let _socket = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let args = Args::try_parse_from(["celily"]).unwrap();
+        let mount = |source: &Path, max: usize| {
+            format!(
+                "[[mounts]]\nsource = \"{}\"\ntarget = \"/t\"\nmax_connections = {max}",
+                source.display(),
+            )
+        };
+        let resolve = |source: &Path, max: usize| {
+            let cfg: Config = toml::from_str(&mount(source, max)).unwrap();
+            resolve_context(
+                &args,
+                &cfg,
+                &home,
+                &home,
+                &home,
+                &config_dir,
+                std::slice::from_ref(&dir),
+                &[],
+                std::slice::from_ref(&socket),
+            )
+            .map(|ctx| ctx.sockets[0].max_connections.get())
+            .map_err(|err| err.to_string())
+        };
+
+        assert_eq!(resolve(&socket, 1), Ok(1));
+        assert_eq!(resolve(&socket, 64), Ok(64));
+        let err = resolve(&socket, 65).unwrap_err();
+        assert!(err.contains("at most 64, got 65"), "{err}");
+        let err = resolve(&dir, 2).unwrap_err();
+        assert!(err.contains("max_connections is for sockets"), "{err}");
+        assert!(toml::from_str::<Config>(&mount(&socket, 0)).is_err());
     }
 
     /// Volumes become devices, read-only by default, targets expanded like
