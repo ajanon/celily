@@ -37,12 +37,11 @@ from *celily-config*(5).
 *--vm*
 	Run as a VM instead of a container. Default: from _vm_, then false.
 
-*--mount* _SOURCE_*:*_TARGET_[*:readwrite*|*:readonly*]
-	Bind-mount a host directory into the container. Repeatable. Source paths
-	starting with *~* expand to the host home directory; target paths starting
-	with *~* expand to the container home directory.
-	The optional third field sets the access mode: *readwrite* or *readonly*.
-	Read-only is the default when omitted.
+*--mount* _SOURCE_*:*_TARGET_
+	Bind-mount a host directory or file into the container, read-only.
+	Repeatable. Source paths starting with *~* expand to the host home
+	directory; target paths starting with *~* expand to the container home
+	directory.
 	*Every mount source must be under the current user's $HOME directory
 	and must be listed exactly in* _allowed_dirs_ *or* _allowed_files_ *(see*
 	*celily-config*(5)*).* *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*,
@@ -118,14 +117,6 @@ from *celily-config*(5).
 	Explicitly disable the project directory mount (overrides config).
 	Conflicts with *--mount-project* and *--worktree*.
 
-*--project-readwrite*
-	Mount the project directory read-write, *.git* included. The default
-	is read-only. Conflicts with *--worktree*. See *Read-write mounts*.
-
-*--no-project-readwrite*
-	Mount the project directory read-only, overriding _project_readwrite_
-	in the config. Conflicts with *--project-readwrite*.
-
 ## Positional arguments
 
 Arguments after *--* are passed to the command running inside the
@@ -168,8 +159,8 @@ goes to stderr too, and they never get a terminal (see
 # WORKTREE MODE
 
 When *--worktree* _NAME_ is passed, *celily* mounts the project directory
-read-only, *.git* included (*--project-readwrite* is rejected and
-_project_readwrite_ ignored in worktree mode), and clones it inside the container into _~/NAME_. The clone
+(read-only, like every mount, *.git* included) and clones it inside the
+container into _~/NAME_. The clone
 borrows the project's objects read-only (*git clone --shared*), so nothing
 is copied. New commits stay in the clone until you fetch them (see
 *Fetching commits*): the sandbox cannot write to the host repository.
@@ -178,9 +169,9 @@ The branch is *celily/*_NAME_. If it exists in the host repository, the
 clone starts from it; otherwise it is created from the host checkout's
 HEAD.
 Inside the sandbox, *git fetch origin* picks up new host commits. git
-commands work in the project, and in the repositories under it, without
-raw.idmap (see *IDMAPS*): worktree mode sets _safe.directory_ for them in the
-environment (*GIT_CONFIG_COUNT*).
+commands work in the project, and in the repositories under it, although
+they belong to an unmapped user (see *IDMAPS*): worktree mode sets
+_safe.directory_ for them in the environment (*GIT_CONFIG_COUNT*).
 
 The commit author and committer are taken from _[worktree].user_name_
 and _user_email_, falling back to the host project's git
@@ -264,21 +255,14 @@ $ git config fetch.fsckObjects true
 
 # IDMAPS
 
-When a container (not a VM) has a read-write bind mount, the project
-included, *celily* configures _raw.idmap_ with _uid_ and _gid_ lines mapping
-the host user's uid and gid to the container uid and gid, so the sandbox
-writes there as the host user.
-
-Otherwise, the host user is not mapped: the files of read-only bind mounts
+The host user is not mapped in the container: the files of bind mounts
 show up as owned by _nobody_, files that are not world-readable cannot be
 read, and an escape from the container lands on an unmapped uid instead of
 the host user's. git refuses such a repository ("dubious ownership") unless
 it is listed in _safe.directory_; worktree mode lists the project and the
 repositories under it.
 
-Custom volumes are shifted by LXD to the container's map when attached. A
-volume used both with and without a read-write bind mount is shifted again at
-every switch, and cannot be attached to both at once.
+Custom volumes are shifted by LXD to the container's map when attached.
 
 # MOUNT SECURITY
 
@@ -308,9 +292,9 @@ container starts:
 
 *4. Symlinks and special files rejected*
 	A source, or an allowlist entry, that goes through a symlink under
-	*$HOME* is rejected: a sandbox with write access to its directory
-	could swap it for a symlink to somewhere else, and the next run would
-	follow it. Sockets and other special files are rejected too. Only
+	*$HOME* is rejected: what the sandbox produces can carry symlinks to
+	the host (a worktree commit, once checked out), and the next run would
+	follow one. Sockets and other special files are rejected too. Only
 	regular files and directories can be mounted.
 
 These rules exist because the tools run inside the container (e.g. coding
@@ -325,20 +309,19 @@ environment variable that can redirect the config path.
 
 ## What a mount exposes
 
-A mount exposes the whole directory, read-only or not: untracked and
+A mount exposes the whole directory: untracked and
 ignored files (*.env*, local credentials, build output) and, in a
 repository, all of *.git*: remote URLs (some embed credentials), stashes,
 the reflog, and every local branch. Worktree mode mounts the project the
 same way. Keep secrets out of mounted directories.
 
-## Read-write mounts
+## Read-only mounts
 
-Mounts are read-only unless set otherwise. In a read-write repository,
-the sandbox can plant hooks and config in *.git* (e.g. *core.fsmonitor*)
-that git runs on the host, and build scripts in the working tree. Mount a
-repository read-write only if you would run the sandbox's code on the
-host yourself; use worktree mode otherwise. *celily* warns at startup
-about every read-write mount, the project directory included.
+Every bind mount is read-only, the project directory included: the
+sandbox writes nothing to the host filesystem. Changes to a repository
+come back as commits, to review before using them (see *WORKTREE MODE*).
+State that must outlive the instance goes on a storage volume
+(_[[volumes]]_ in *celily-config*(5)).
 
 ## Network security
 
@@ -372,13 +355,9 @@ Delete it with *lxc delete --force* _NAME_.
 
 ## Disk exhaustion
 
-The root disk is constrained by *--disk*, but bind-mounts (the project
-directory, *--mount*, _[[mounts]]_) do not count against the container's
-quota. A tool that writes large files to a read-write mount can exhaust
-the host's free space. Keep mounts read-only (the default) where possible.
-State that must outlive the instance can live on a storage volume
-instead (_[[volumes]]_ in *celily-config*(5)): it has its own size, and
-is not on the host's filesystem.
+The sandbox writes to its root disk, constrained by *--disk*, and to its
+storage volumes (_[[volumes]]_ in *celily-config*(5)), each with its own
+size. Bind mounts are read-only.
 
 # FILES
 
@@ -418,7 +397,7 @@ $ celily --keep-instance -- bash -c 'make test'
 
 Forward *EDITOR* and mount an extra directory:
 ```
-$ celily --pass-env EDITOR --mount ~/secrets:/secrets:readwrite -- just build
+$ celily --pass-env EDITOR --mount ~/notes:/notes -- just build
 ```
 
 Open a shell in a git worktree:

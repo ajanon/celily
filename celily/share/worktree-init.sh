@@ -19,7 +19,7 @@ worktree_path="${HOME}/${CELILY_WORKTREE_NAME}"
 project="${CELILY_WORKTREE_PROJECT}"
 branch="${CELILY_WORKTREE_BRANCH}"
 
-# Without raw.idmap (no read-write host mount), the project belongs to an
+# The host user is not mapped in the instance: the project belongs to an
 # unmapped uid and git refuses it as "dubious ownership". Trust it, and the
 # repositories under it, for this script and the command: appended to any
 # GIT_CONFIG_COUNT entries already set, no file written.

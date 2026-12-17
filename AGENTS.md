@@ -84,10 +84,10 @@ relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
 `lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
 (`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
 VM. The VM code paths stay for a later vsock transport. The builder accepts
-`raw_idmap` for containers (not VMs; `resolve_context` sets it only with a
-read-write bind mount) and warns on container-only limits applied to VMs. Drop
-order: the relay (`Relay`), then `InstanceGuard`, then `NetworkIsolation` --
-guaranteed by `Instance<Running>`'s field declaration order.
+`raw_idmap` for containers (not VMs; celily never sets it) and warns on
+container-only limits applied to VMs. Drop order: the relay (`Relay`), then
+`InstanceGuard`, then `NetworkIsolation` -- guaranteed by `Instance<Running>`'s
+field declaration order.
 
 **Network isolation**: network isolation is mandatory -- the instance has no
 network interface, only its loopback. Its one way out is proxelar (`proxyapi`,
@@ -199,8 +199,8 @@ path, checks it against the forbidden list and allowlists (from `Config`), and
 returns the canonical form -- the original path in the `Mount` struct is
 replaced with the canonical one. Sources and allowlist entries are canonicalized
 with `canonicalize_in_home`, which refuses any symlink under `$HOME` on the way:
-a sandbox with RW access to a directory could otherwise swap an entry for a
-symlink before the next run.
+sandbox output can carry symlinks to the host (a worktree commit, checked out),
+and the next run would follow one.
 
 **Mount validation security model** (`validate_mount_source` in
 `celily/src/validate/mount.rs`):
@@ -297,16 +297,14 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   on containers
 - `mount_project` -- whether to bind-mount the current directory into the
   container (default: not mounted; worktree mode always mounts)
-- `project_readwrite` -- whether the project mount is read-write, `.git`
-  included (default: `false`, ignored in worktree mode)
 - `project_target` -- target path inside the container for the project
   bind-mount (default: `~/project`)
-- `[[mounts]]` -- bind mounts added to every container (source/target paths are
-  tilde-expanded; `access` is optional: `"readonly"` (default) or `"readwrite"`)
+- `[[mounts]]` -- bind mounts added to every container, read-only like every
+  bind mount (source/target paths are tilde-expanded)
 - `[[volumes]]` -- existing custom storage volumes of the `[backend]` pool,
-  attached to every instance (`name`, `target`, `access` as for mounts). Kept
-  off the host filesystem, with their own size; celily never creates or deletes
-  them
+  attached to every instance (`name`, `target`, `access`: `"readonly"` (default)
+  or `"readwrite"`). Kept off the host filesystem, with their own size; celily
+  never creates or deletes them
 - `env` -- static environment variables; lowest priority
 - `pass_env` -- host env var names to forward; overrides `env` for same key
 - `secret_provider` -- name of the active secret provider (currently only
@@ -423,12 +421,10 @@ variant to the `Providers` enum.
 - `vm` serialized as `vm = true` in TOML (not `kind = "vm"`): `InstanceKind`
   deserializes from a bool via a custom `Deserialize` impl. The `--vm` CLI flag
   maps to the same behaviour.
-- `raw_idmap` is set only when a bind mount is read-write: read-only mounts then
-  show up as owned by nobody, and an escape lands on an unmapped uid. Volumes
-  don't count (LXD shifts them to the container's map). `worktree-init.sh` sets
-  `safe.directory` for the project via `GIT_CONFIG_COUNT`. When set, it emits
-  `uid {host_uid} {container_uid}` and `gid {host_gid} {container_gid}` as two
-  separate lines joined with `\n`. No `both` line.
+- The host user is never mapped into a container (no `raw.idmap`): bind mounts,
+  all read-only, show up as owned by nobody, and an escape lands on an unmapped
+  uid. Volumes are shifted by LXD to the container's map. `worktree-init.sh`
+  sets `safe.directory` for the project via `GIT_CONFIG_COUNT`.
 - `Instance<Running>` field order: `http_relay` (Relay) is declared first, so
   the relay is stopped before the instance is deleted: its end would otherwise
   be logged as a failure. `guard` (InstanceGuard) is declared before `isolation`

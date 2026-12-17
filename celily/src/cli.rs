@@ -34,19 +34,6 @@ mod tests {
         let m = parse_cli_mount("/src:/dst").unwrap();
         assert_eq!(m.source, PathBuf::from("/src"));
         assert_eq!(m.target, PathBuf::from("/dst"));
-        assert!(!m.readwrite);
-    }
-
-    #[test]
-    fn readwrite_mount() {
-        let m = parse_cli_mount("/src:/dst:readwrite").unwrap();
-        assert!(m.readwrite);
-    }
-
-    #[test]
-    fn readonly_mount() {
-        let m = parse_cli_mount("/src:/dst:readonly").unwrap();
-        assert!(!m.readwrite);
     }
 
     #[test]
@@ -56,27 +43,19 @@ mod tests {
         assert_eq!(m.target, PathBuf::from("./bar"));
     }
 
+    /// Two fields exactly: the access field is gone, and a third field
+    /// must not end up in the target.
     #[test]
-    fn too_few_parts() {
-        let err = parse_cli_mount("/only-source").unwrap_err();
-        assert!(err.contains("expected 'source:target"));
-    }
-
-    #[test]
-    fn empty_string() {
-        let err = parse_cli_mount("").unwrap_err();
-        assert!(err.contains("expected 'source:target"));
-    }
-
-    #[test]
-    fn unknown_flag() {
-        let err = parse_cli_mount("/src:/dst:ro").unwrap_err();
-        assert!(err.contains("invalid mount flag"));
-    }
-
-    #[test]
-    fn extra_colons_ignored() {
-        let err = parse_cli_mount("a:b:c:d").unwrap_err();
-        assert!(err.contains("invalid mount flag"));
+    fn not_two_fields() {
+        for arg in [
+            "",
+            "/only-source",
+            "/src:/dst:readonly",
+            "/src:/dst:readwrite",
+            "a:b:c:d",
+        ] {
+            let err = parse_cli_mount(arg).unwrap_err();
+            assert!(err.contains("expected 'source:target'"), "{arg}: {err}");
+        }
     }
 }

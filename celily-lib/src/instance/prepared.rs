@@ -16,7 +16,7 @@ use super::{
 use crate::backend::{Device, InstanceBackend, InstanceConfig};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
-use crate::mount::Mount;
+use crate::mount::{AccessMode, Mount};
 use crate::network::NetworkIsolation;
 use crate::network::params::NetworkParams;
 use crate::secrets::{SecretError, SecretProvider};
@@ -124,7 +124,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
                 Device::Disk {
                     source: mount.source.clone(),
                     target: mount.target.clone(),
-                    access: mount.access,
+                    access: AccessMode::ReadOnly,
                 },
             ));
         }
@@ -203,7 +203,6 @@ mod tests {
     use crate::backend::mock::MockInstanceBackend;
     use crate::distro::DistroKind;
     use crate::limits::Limits;
-    use crate::mount::AccessMode;
     use crate::network::params::NetworkParams;
 
     fn instance(kind: InstanceKind, mounts: Vec<Mount>) -> Instance<MockInstanceBackend, Prepared> {
@@ -251,12 +250,10 @@ mod tests {
             Mount {
                 source: dir.to_path_buf(),
                 target: "/home/dev/dir".into(),
-                access: AccessMode::ReadOnly,
             },
             Mount {
                 source: file.to_path_buf(),
                 target: "/home/dev/file".into(),
-                access: AccessMode::ReadOnly,
             },
         ]
     }

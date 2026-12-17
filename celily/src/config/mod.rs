@@ -11,8 +11,6 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
-use celily_lib::AccessMode;
 use celily_lib::{DistroKind, InstanceKind, Mount};
 use merge::Merge;
 use serde::Deserialize;
@@ -105,9 +103,6 @@ pub struct Config {
     /// interface, and reaches a per-instance MITM proxy only.
     #[merge(strategy = Merge::merge)]
     pub network: NetworkConfig,
-    /// Mount the project directory read-write, `.git` included. Ignored in
-    /// worktree mode.
-    pub project_readwrite: Option<bool>,
     /// Worktree configuration. Worktree mode is activated by passing
     /// `--worktree NAME` on the CLI; this section configures its
     /// behaviour. See `celily`(1) for details.
@@ -419,6 +414,7 @@ mod tests {
         let base = "distro = \"arch\"\nallowed_dirs = [\"/tmp\"]\n";
         for typo in [
             "vms = true",
+            "project_readwrite = true",
             "[limits]\ncpus = 2",
             "[backend]\npoool = \"p\"",
             "[worktree]\nusername = \"me\"",
@@ -429,6 +425,7 @@ mod tests {
             "[[network.allow]]\ntype = \"http\"\nhost = \"a\"\nauth = { secret = \"s\", header = \
              \"h\", prefx = \"p\" }",
             "[[mounts]]\nsource = \"/a\"\ntarget = \"/b\"\nreadonly = true",
+            "[[mounts]]\nsource = \"/a\"\ntarget = \"/b\"\naccess = \"readonly\"",
             "[[proxy]]\nconnect = \"unix:/a\"\nlisten = \"unix:/b\"\nbind = \"host\"",
             "[[volumes]]\nname = \"v\"\ntarget = \"/b\"\npool = \"p\"",
         ] {
@@ -648,7 +645,6 @@ mod tests {
             mounts: vec![Mount {
                 source: "/src-a".into(),
                 target: "/tgt-a".into(),
-                access: AccessMode::ReadOnly,
             }],
             ..Config::default()
         };
@@ -656,7 +652,6 @@ mod tests {
             mounts: vec![Mount {
                 source: "/src-b".into(),
                 target: "/tgt-b".into(),
-                access: AccessMode::ReadWrite,
             }],
             ..Config::default()
         };
@@ -665,7 +660,6 @@ mod tests {
         assert_eq!(default.mounts.len(), 2);
         assert_eq!(default.mounts[0].source, PathBuf::from("/src-a"));
         assert_eq!(default.mounts[1].source, PathBuf::from("/src-b"));
-        assert_eq!(default.mounts[1].access, AccessMode::ReadWrite);
     }
 
     /// `pre_run`: one script per file, trimmed, empty means none.
