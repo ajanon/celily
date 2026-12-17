@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-pub use self::mount::{forbidden_paths, validate_mount_source};
+pub use self::mount::{ValidatedSource, forbidden_paths, validate_mount_source};
 pub use self::proxy::validate_proxy_connect;
 pub use self::worktree::validate_worktree_preconditions;
 use crate::util::is_under_or_eq;
@@ -21,7 +21,8 @@ pub enum ForbiddenError {
     #[error("path contains {label} (forbidden)")]
     Contains { label: &'static str },
 }
-/// A path that may not be bind-mounted into the container.
+/// A path that may not be mounted into the container: bind-mounted, or
+/// forwarded for a socket.
 ///
 /// `Exact` forbids only the path itself - children remain mountable.
 /// `Subtree` forbids the path, everything underneath it, and every path

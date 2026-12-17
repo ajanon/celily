@@ -1,20 +1,25 @@
 use std::collections::HashMap;
 use std::env;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use celily_lib::{Device, InstanceKind, Mount, NetworkRule};
+use celily_lib::{Device, InstanceKind, Mount, NetworkRule, SocketMount};
 
 use crate::cli::Args;
 use crate::config::network::ConfigNetworkRule;
 use crate::config::{Config, WorktreeConfig};
 use crate::util::{expand_tilde, git_config, instance_name, is_valid_username};
 use crate::validate::{
+    ValidatedSource,
     canonicalize_in_home,
     forbidden_paths,
     validate_mount_source,
     validate_proxy_connect,
 };
+
+/// Connections a socket mount forwards at once.
+pub const MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 
 /// All configuration and runtime state resolved from CLI args, config files,
 /// and host environment before launching the LXD instance.
@@ -34,6 +39,7 @@ pub struct RunContext {
     pub project_dir: PathBuf,
     pub container_home: PathBuf,
     pub mounts: Vec<Mount>,
+    pub sockets: Vec<SocketMount>,
     pub env_map: HashMap<String, String>,
     pub name: String,
     pub ephemeral: bool,
@@ -51,8 +57,9 @@ pub struct RunContext {
 
 /// Resolve CLI args, config, and host state into a [`RunContext`].
 ///
-/// Validates all mount sources against `allowed_dirs`/`allowed_files`,
-/// the forbidden-path list, and the `$HOME` boundary before returning.
+/// Validates all mount sources against `allowed_dirs`/`allowed_files`/
+/// `allowed_sockets`, the forbidden-path list, and the `$HOME` boundary
+/// (`$XDG_RUNTIME_DIR` too, for a socket) before returning.
 #[expect(
     clippy::too_many_lines,
     clippy::too_many_arguments,
@@ -67,6 +74,7 @@ pub fn resolve_context(
     config_dir: &Path,
     allowed_dirs: &[PathBuf],
     allowed_files: &[PathBuf],
+    allowed_sockets: &[PathBuf],
 ) -> Result<RunContext> {
     let image = args
         .image
@@ -136,19 +144,20 @@ pub fn resolve_context(
         container_home.clone()
     };
 
-    let mut mounts: Vec<Mount> = Vec::new();
+    // Bind mounts and sockets alike: their type on disk tells them apart.
+    let mut requested: Vec<Mount> = Vec::new();
     if mount_project {
-        mounts.push(Mount {
+        requested.push(Mount {
             source: cwd.to_path_buf(),
             target: project_target.clone(),
         });
     }
 
-    mounts.extend(cfg.mounts.iter().map(|m| Mount {
+    requested.extend(cfg.mounts.iter().map(|m| Mount {
         source: expand_tilde(&m.source, home),
         target: expand_tilde(&m.target, &container_home),
     }));
-    mounts.extend(args.cli_mounts.iter().map(|m| Mount {
+    requested.extend(args.cli_mounts.iter().map(|m| Mount {
         source: expand_tilde(&m.source, home),
         target: expand_tilde(&m.target, &container_home),
     }));
@@ -177,15 +186,22 @@ pub fn resolve_context(
     };
     let canon_allowed_dirs = canonicalize_allowlist("allowed_dirs", allowed_dirs)?;
     let canon_allowed_files = canonicalize_allowlist("allowed_files", allowed_files)?;
+    let canon_allowed_sockets = canonicalize_allowlist("allowed_sockets", allowed_sockets)?;
     // One list per path: the list is the type the user approved it as.
-    if let Some(both) = canon_allowed_dirs
-        .iter()
-        .find(|dir| canon_allowed_files.contains(dir))
-    {
-        bail!(
-            "{} is in both allowed_dirs and allowed_files: list it once, under its type",
-            both.display(),
-        );
+    let lists = [
+        ("allowed_dirs", &canon_allowed_dirs),
+        ("allowed_files", &canon_allowed_files),
+        ("allowed_sockets", &canon_allowed_sockets),
+    ];
+    for (index, (key, list)) in lists.iter().enumerate() {
+        for (other_key, other) in &lists[index + 1..] {
+            if let Some(both) = list.iter().find(|path| other.contains(path)) {
+                bail!(
+                    "{} is in both {key} and {other_key}: list it once, under its type",
+                    both.display(),
+                );
+            }
+        }
     }
 
     let host_uid = nix::unistd::Uid::current().as_raw();
@@ -196,14 +212,29 @@ pub fn resolve_context(
     );
     let runtime_dir = runtime_dir.canonicalize().unwrap_or(runtime_dir);
     let forbidden = forbidden_paths(home_canon, config_dir, &runtime_dir)?;
-    for mount in &mut mounts {
-        mount.source = validate_mount_source(
+    let mut mounts = Vec::new();
+    let mut sockets = Vec::new();
+    for mount in requested {
+        let source = validate_mount_source(
             &mount.source,
             home_canon,
+            &runtime_dir,
             &forbidden,
             &canon_allowed_dirs,
             &canon_allowed_files,
+            &canon_allowed_sockets,
         )?;
+        match source {
+            ValidatedSource::Bind(source) => mounts.push(Mount {
+                source,
+                target: mount.target,
+            }),
+            ValidatedSource::Forward(source) => sockets.push(SocketMount {
+                source,
+                target: mount.target,
+                max_connections: MAX_CONNECTIONS,
+            }),
+        }
     }
 
     let mut env_map: HashMap<String, String> = cfg.env.clone();
@@ -280,6 +311,7 @@ pub fn resolve_context(
         project_dir: effective_cwd,
         container_home,
         mounts,
+        sockets,
         env_map,
         name,
         ephemeral,
@@ -356,6 +388,7 @@ mod tests {
                 &config_dir,
                 std::slice::from_ref(&project),
                 &[],
+                &[],
             )
             .unwrap();
             ctx.mounts.into_iter().map(|m| m.source).collect::<Vec<_>>()
@@ -374,22 +407,90 @@ mod tests {
         std::fs::create_dir_all(&config_dir).unwrap();
         let args = Args::try_parse_from(["celily"]).unwrap();
 
-        let err = resolve_context(
+        let refusal = |dirs: &[PathBuf], files: &[PathBuf], sockets: &[PathBuf]| {
+            resolve_context(
+                &args,
+                &Config::default(),
+                &home,
+                &home,
+                &home,
+                &config_dir,
+                dirs,
+                files,
+                sockets,
+            )
+            .err()
+            .unwrap()
+            .to_string()
+        };
+        let listed = std::slice::from_ref(&config_dir);
+        let written_otherwise = &[home.join("./.config")];
+
+        let err = refusal(listed, written_otherwise, &[]);
+        assert!(
+            err.contains("in both allowed_dirs and allowed_files"),
+            "{err}"
+        );
+        let err = refusal(&[], listed, written_otherwise);
+        assert!(
+            err.contains("in both allowed_files and allowed_sockets"),
+            "{err}"
+        );
+    }
+
+    /// Sockets are told from bind mounts by their type on disk, wherever
+    /// they are requested, and forward the default number of connections.
+    #[test]
+    fn socket_mounts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let config_dir = home.join(".config");
+        let dir = home.join("dir");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (home.join("a.sock"), home.join("b.sock"));
+        let _a = std::os::unix::net::UnixListener::bind(&a).unwrap();
+        let _b = std::os::unix::net::UnixListener::bind(&b).unwrap();
+        let cfg: Config = toml::from_str(&format!(
+            "[[mounts]]\nsource = \"{}\"\ntarget = \"~/a.sock\"\n\n[[mounts]]\nsource = \
+             \"{}\"\ntarget = \"/d\"",
+            a.display(),
+            dir.display(),
+        ))
+        .unwrap();
+        let mount_b = format!("--mount={}:/run/b.sock", b.display());
+        let args = Args::try_parse_from(["celily", &mount_b]).unwrap();
+
+        let ctx = resolve_context(
             &args,
-            &Config::default(),
+            &cfg,
             &home,
             &home,
             &home,
             &config_dir,
-            std::slice::from_ref(&config_dir),
-            &[home.join("./.config")],
+            std::slice::from_ref(&dir),
+            &[],
+            &[a.clone(), b.clone()],
         )
-        .err()
         .unwrap();
-        assert!(
-            err.to_string()
-                .contains("in both allowed_dirs and allowed_files"),
-            "{err:#}"
+
+        let mounts: Vec<_> = ctx
+            .mounts
+            .iter()
+            .map(|m| (&m.source, m.target.to_str().unwrap()))
+            .collect();
+        assert_eq!(mounts, [(&dir, "/d")]);
+        let sockets: Vec<_> = ctx
+            .sockets
+            .iter()
+            .map(|s| (&s.source, s.target.to_str().unwrap(), s.max_connections))
+            .collect();
+        assert_eq!(
+            sockets,
+            [
+                (&a, "/home/dev/a.sock", MAX_CONNECTIONS),
+                (&b, "/run/b.sock", MAX_CONNECTIONS)
+            ]
         );
     }
 
@@ -415,7 +516,8 @@ target = "/mnt/archive"
         )
         .unwrap();
         let args = Args::try_parse_from(["celily"]).unwrap();
-        let ctx = resolve_context(&args, &cfg, &home, &home, &home, &config_dir, &[], &[]).unwrap();
+        let ctx =
+            resolve_context(&args, &cfg, &home, &home, &home, &config_dir, &[], &[], &[]).unwrap();
         let volumes: Vec<_> = ctx
             .extra_devices
             .iter()

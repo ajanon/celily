@@ -83,6 +83,10 @@ pub struct Config {
     /// Absolute file paths that may be bind-mounted. Must be an exact match.
     #[merge(strategy = ::merge::vec::append)]
     pub allowed_files: Vec<PathBuf>,
+    /// Absolute unix socket paths that may be mounted (forwarded). Must be an
+    /// exact match.
+    #[merge(strategy = ::merge::vec::append)]
+    pub allowed_sockets: Vec<PathBuf>,
     /// Static environment variables set for every `lxc exec` inside the
     /// container. CLI `--env` overrides take precedence.
     #[merge(strategy = ::merge::hashmap::overwrite)]

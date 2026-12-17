@@ -1,8 +1,9 @@
-"""An HTTP server on the host, recording what reaches it."""
+"""HTTP servers on the host, recording what reaches them."""
 
 import contextlib
 import dataclasses
 import http.client
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +27,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+class _UnixHandler(_Handler):
+    def address_string(self):
+        # A unix socket peer has no address, and the request log wants one.
+        return "unix"
 
 
 class HttpServer(ThreadingHTTPServer):
@@ -55,9 +62,20 @@ class HttpServer(ThreadingHTTPServer):
         return True
 
 
+class UnixHttpServer(socketserver.ThreadingUnixStreamServer):
+    """Answers every GET with BODY, on the unix socket at `path`: the host
+    side of a socket mount. Records every GET."""
+
+    daemon_threads = True
+
+    def __init__(self, path):
+        super().__init__(str(path), _UnixHandler)
+        self.requests = []
+
+
 @contextlib.contextmanager
-def serve_http():
-    with HttpServer() as server:
+def _serving(server):
+    with server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -65,3 +83,11 @@ def serve_http():
         finally:
             server.shutdown()
             thread.join()
+
+
+def serve_http():
+    return _serving(HttpServer())
+
+
+def serve_http_unix(path):
+    return _serving(UnixHttpServer(path))

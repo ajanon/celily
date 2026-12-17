@@ -182,9 +182,10 @@ list order):
 - Scalar fields: the later fragment wins if present, otherwise the earlier value
   stays.
 - Lists (`mounts`, `volumes`, `proxy`, `allowed_dirs`, `allowed_files`,
-  `pass_env`, `pre_run`): concatenated in fragment order. `pre_run` is a single
-  string per file in TOML, collected into a list; every script runs, in that
-  order. The `allow` sub-list inside `[network]` is also concatenated.
+  `allowed_sockets`, `pass_env`, `pre_run`): concatenated in fragment order.
+  `pre_run` is a single string per file in TOML, collected into a list; every
+  script runs, in that order. The `allow` sub-list inside `[network]` is also
+  concatenated.
 - Maps (`env`): merged; later fragments override earlier keys for the same name.
 - Nested tables (`backend`, `limits`, `network`, `worktree`): merged
   field-by-field with scalar override rules.
@@ -231,12 +232,17 @@ guard, not a host boundary.
 1. The path must not go through a symlink under `$HOME`.
 1. Forbidden paths are checked first -- any match (exact or subtree, depending
    on variant) is a hard rejection.
-1. The canonical path must be under `$HOME` (using `is_under_or_eq`).
-1. The path must be an exact match in `allowed_dirs` (for directories) or
-   `allowed_files` (for files). Subtrees are not implicitly allowed. Sockets and
-   special files are rejected. A path in both lists is refused before any mount
-   is checked (`resolve_context`, canonical forms): the list a path is in is the
-   type the user approved it as.
+1. The canonical path must be under `$HOME` (using `is_under_or_eq`), or for a
+   socket, under `$HOME` or `$XDG_RUNTIME_DIR`.
+1. The path must be an exact match in the allowlist of its type on disk:
+   `allowed_dirs`, `allowed_files` or `allowed_sockets`. Subtrees are not
+   implicitly allowed. Other special files are rejected. A path in two lists is
+   refused before any mount is checked (`resolve_context`, canonical forms): the
+   list a path is in is the type the user approved it as.
+
+It returns a `ValidatedSource`, read from the type on disk once: `Bind` becomes
+a `Mount` (bind mount), `Forward` a `SocketMount` (forwarded, see Socket mounts
+above) with `MAX_CONNECTIONS` (`context.rs`).
 
 Empty allowlists are fine: nothing can be mounted then, and an instance that
 mounts nothing (no project, no `[[mounts]]`) never calls
@@ -329,8 +335,9 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   container (default: not mounted; worktree mode always mounts)
 - `project_target` -- target path inside the container for the project
   bind-mount (default: `~/project`)
-- `[[mounts]]` -- bind mounts added to every container, read-only like every
-  bind mount (source/target paths are tilde-expanded)
+- `[[mounts]]` -- added to every container (source/target paths are
+  tilde-expanded): directories and files bind-mounted read-only like every bind
+  mount, unix sockets forwarded
 - `[[volumes]]` -- existing custom storage volumes of the `[backend]` pool,
   attached to every instance (`name`, `target`, `access`: `"readonly"` (default)
   or `"readwrite"`). Kept off the host filesystem, with their own size; celily
@@ -340,8 +347,8 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
 - `secret_provider` -- name of the active secret provider (currently only
   `"rbw"`); used for `auth.secret` in network allow rules. If absent, auth
   secrets are not resolved and will error if referenced
-- `allowed_dirs` / `allowed_files` -- exact-match allowlists for mount sources
-  (default: empty, nothing can be mounted)
+- `allowed_dirs` / `allowed_files` / `allowed_sockets` -- exact-match allowlists
+  for mount sources, one per type (default: empty, nothing can be mounted)
 - `[limits]` -- cpu, memory, disk, processes, disk_priority, memory_enforce
   (container-only limits warn on VMs but are passed through)
 - `[network]` -- network isolation config: `allow` rules use a `type`
