@@ -7,6 +7,7 @@ pub mod rule;
 
 use std::collections::HashMap;
 
+pub(crate) use forward::socket_name;
 pub use forward::{ForwardError, SocketForwards};
 pub use params::NetworkParams;
 pub(crate) use proxelar::HTTP_SOCKET;

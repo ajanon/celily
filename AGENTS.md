@@ -79,14 +79,14 @@ root device when the flag is passed. Setup calls keep stdin `/dev/null`, except
 the two that hand `lxc` data on stdin: this one and `write_file`
 (`lxc file push -`, for the CA cert and the relay). Network isolation is set up
 after the instance exists. Then `.start()?` boots, waits for systemd, pushes the
-CA cert, rebuilds the trust store, mounts the sockets directory, and starts the
-relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
-`lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
-(`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
-VM. The VM code paths stay for a later vsock transport. The builder warns on
-container-only limits applied to VMs. Drop order: the relay (`Relay`), then
-`InstanceGuard`, then `NetworkIsolation` -- guaranteed by `Instance<Running>`'s
-field declaration order.
+CA cert, rebuilds the trust store, mounts the sockets directory, starts the
+relay, and links the socket mount targets. Do not use `lxc launch` directly.
+`InstanceGuard::Drop` calls `lxc delete --force` (unless `--keep-instance`).
+`.init()` refuses VMs (`InstanceError::VmUnsupported`): a mounted unix socket
+does not reach into a VM. The VM code paths stay for a later vsock transport.
+The builder warns on container-only limits applied to VMs. Drop order: the relay
+(`Relay`), then `InstanceGuard`, then `NetworkIsolation` -- guaranteed by
+`Instance<Running>`'s field declaration order.
 
 **Network isolation**: network isolation is mandatory -- the instance has no
 network interface, only its loopback. Its ways out are socket mounts (below) and
@@ -130,9 +130,15 @@ service is found again; ceiling: resolved again after a single check), then
 `copy_bidirectional`. Bytes only: nothing reads ancillary data, so the kernel
 drops the fds a guest sends (`file_descriptors_are_not_forwarded`). Warnings
 come once per streak (full, unreachable): the instance picks how many, and the
-log is the user's terminal. `NetworkIsolation` declares `sockets` before
-`proxy`: the forwards stop before their directory goes. The library takes
-sources as given: the caller validates them.
+log is the user's terminal. `Instance::start` links each target to
+`/run/celily/sockets/mount-<index>.sock` after the sockets mount: one `mkdir -p`
+exec for the parents, then `InstanceBackend::create_symlink` per target
+(`lxc file create --type=symlink`; anything at the target is an error), and
+chowns the parents under the home like mount targets'. Not `--create-dirs`: LXD
+makes missing directories 0750, root's, and the user could not go through them
+outside its home. `NetworkIsolation` declares `sockets` before `proxy`: the
+forwards stop before their directory goes. The library takes sources as given:
+the caller validates them.
 
 **DNS**: none. Names do not resolve in the instance, and the guest's resolver is
 left as it is (a systemd-resolved says the network is down: lookups fail at
