@@ -1,5 +1,13 @@
 from image_build import Guest
 
+# pacman tries them in order, file by file. The image may list one (only
+# kernel.org, so far): a slow mirror, and the build fails. geo is Arch's
+# own, behind GeoDNS: near the runner, wherever it runs.
+MIRRORS = [
+    "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://mirrors.kernel.org/archlinux/$repo/os/$arch",
+]
+
 
 class Arch(Guest):
     distro = "arch"
@@ -16,6 +24,9 @@ class Arch(Guest):
         instance.run(["/usr/lib/systemd/systemd-networkd-wait-online", "--timeout=60"])
 
     def install_ca_tools(self, instance):
+        # $repo and $arch are pacman's: arguments, the shell leaves them.
+        script = 'printf "Server = %s\\n" "$@" > /etc/pacman.d/mirrorlist'
+        instance.run(["sh", "-c", script, "sh", *MIRRORS])
         instance.run(
             [
                 "pacman",
