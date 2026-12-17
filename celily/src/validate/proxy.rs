@@ -77,8 +77,13 @@ pub fn validate_proxy_connect(
 fn forbidden_sockets(home: &Path, runtime_dir: &Path) -> Vec<Forbidden> {
     let mut list = Vec::new();
 
-    // SSH agent sockets (in home directory).
+    // SSH agent sockets: in the home directory, and openssh's own user unit.
     list.extend(Forbidden::under(home, ".ssh/agent", "~/.ssh/agent"));
+    list.extend(Forbidden::under(
+        runtime_dir,
+        "ssh-agent.socket",
+        "$XDG_RUNTIME_DIR/ssh-agent.socket",
+    ));
 
     // Secrets/credential brokers under $XDG_RUNTIME_DIR.
     list.extend(Forbidden::under(
@@ -109,6 +114,12 @@ fn forbidden_sockets(home: &Path, runtime_dir: &Path) -> Vec<Forbidden> {
         runtime_dir,
         "podman",
         "$XDG_RUNTIME_DIR/podman",
+    ));
+    // Rootless docker: its socket runs anything on the host.
+    list.extend(Forbidden::under(
+        runtime_dir,
+        "docker.sock",
+        "$XDG_RUNTIME_DIR/docker.sock",
     ));
 
     // D-Bus session bus
@@ -154,6 +165,10 @@ mod tests {
         let cases = [
             ("home/.ssh/agent/s.1", Some(under("~/.ssh/agent"))),
             (
+                "run/ssh-agent.socket",
+                Some(under("$XDG_RUNTIME_DIR/ssh-agent.socket")),
+            ),
+            (
                 "run/gnupg/S.gpg-agent",
                 Some(under("$XDG_RUNTIME_DIR/gnupg")),
             ),
@@ -174,6 +189,10 @@ mod tests {
             (
                 "run/podman/podman.sock",
                 Some(under("$XDG_RUNTIME_DIR/podman")),
+            ),
+            (
+                "run/docker.sock",
+                Some(under("$XDG_RUNTIME_DIR/docker.sock")),
             ),
             (
                 "run/bus",
