@@ -14,6 +14,7 @@ pub use proxelar::{ProxelarError, ProxelarGuard};
 pub use relay::{Relay, RelayError};
 pub use rule::{AuthConfig, HttpScheme, NetworkRule, QuotaConfig};
 
+use crate::mount::SocketMount;
 use crate::secrets::{SecretError, SecretProvider};
 
 /// Errors that can occur during network isolation setup.
@@ -30,22 +31,30 @@ pub enum NetworkError {
     /// A relay in the instance failed to start.
     #[error(transparent)]
     Relay(#[from] RelayError),
+
+    /// A socket mount failed to start.
+    #[error(transparent)]
+    Forward(#[from] ForwardError),
 }
 
-/// Wrapper holding the RAII guards for network isolation.
+/// Wrapper holding the RAII guards of the instance's ways out: the HTTP
+/// proxy and the socket mounts, both serving its sockets directory.
 ///
 /// Callers should drop the `InstanceGuard` *before* dropping this guard
 /// so the instance is gone before the proxy stops and the directory the
 /// instance mounts is removed.
 pub struct NetworkIsolation {
+    /// Declared before `proxy`: stopped before their directory is removed.
+    pub sockets: SocketForwards,
     pub proxy: ProxelarGuard,
 }
 
 impl NetworkIsolation {
-    /// Full setup. Starts the in-process proxy, and returns the isolation
-    /// guard and the PEM-encoded CA certificate.
+    /// Full setup. Starts the in-process proxy and the socket mounts, and
+    /// returns the isolation guard and the PEM-encoded CA certificate.
     pub(crate) async fn setup(
         network: &NetworkParams,
+        sockets: &[SocketMount],
         provider: Option<&dyn SecretProvider<Error = SecretError>>,
     ) -> Result<(Self, String), NetworkError> {
         // Resolve auth secrets (each unique name once).
@@ -65,7 +74,8 @@ impl NetworkIsolation {
         }
 
         let (proxy, ca_cert) = ProxelarGuard::start(network.allow.clone(), auth_secrets).await?;
+        let sockets = SocketForwards::start(&proxy.sockets_dir, sockets)?;
 
-        Ok((Self { proxy }, ca_cert))
+        Ok((Self { sockets, proxy }, ca_cert))
     }
 }

@@ -37,7 +37,7 @@ pub struct Initialized<IB: InstanceBackend> {
     /// Declared before `isolation` so the instance is deleted before
     /// the proxy stops.
     pub guard: InstanceGuard<IB>,
-    /// Network isolation (the proxy).
+    /// Network isolation: the HTTP proxy and the socket mounts.
     pub isolation: NetworkIsolation,
     /// PEM-encoded CA certificate of the MITM proxy.
     pub ca_cert: String,
