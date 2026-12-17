@@ -54,13 +54,13 @@ backend of your own:
 
 ```
 python3 -m builder archlinux
-tests/integration/driver.py up archlinux --backend=lxd-distro
-tests/integration/driver.py test archlinux --backend=lxd-distro \
+tests/integration/driver.py up archlinux --backend=incus-distro
+tests/integration/driver.py test archlinux --backend=incus-distro \
     --celily=target/archlinux/debug/celily -- -n auto
-tests/integration/driver.py down archlinux --backend=lxd-distro
+tests/integration/driver.py down archlinux --backend=incus-distro
 ```
 
-Hosts: `archlinux` (`--backend=lxd-distro` or `incus-distro`) and `ubuntu-24.04`
+Hosts: `archlinux` (`--backend=incus-distro`) and `ubuntu-24.04`
 (`--backend=lxd-snap`), one module each in `hosts/`. The backend says where it
 comes from: `distro` is the distribution's package.
 
