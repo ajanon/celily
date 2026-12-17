@@ -301,8 +301,8 @@ instance. Each entry maps to an LXD/Incus *proxy* device (see
 
 *Forbidden paths:* Certain paths are permanently blocked regardless
 of ownership: *~/.ssh/agent/*, and under *$XDG_RUNTIME_DIR*:
-*gnupg/*, *keyring/*, *rbw/*, *gcr/*, *p11-kit/*,
-*systemd/*, *podman/*, and *bus*. These directories and
+*ssh-agent.socket*, *gnupg/*, *keyring/*, *rbw/*, *gcr/*, *p11-kit/*,
+*systemd/*, *podman/*, *docker.sock*, and *bus*. These directories and
 sockets grant access to secrets, session control, or container
 management and cannot be proxied.
 
