@@ -74,6 +74,7 @@ async fn run() -> anyhow::Result<i32> {
         &config_dir,
         &cfg.allowed_dirs,
         &cfg.allowed_files,
+        &cfg.allowed_sockets,
     )?;
 
     let distro_kind = cfg.distro.context("distro is required")?;
@@ -142,6 +143,7 @@ async fn run() -> anyhow::Result<i32> {
         .network(network)
         .relay(relay)
         .mounts(ctx.mounts.clone())
+        .sockets(ctx.sockets.clone())
         .maybe_secret_provider(secret_provider)
         .container_uid(ctx.container_uid)
         .container_gid(ctx.container_gid)

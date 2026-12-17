@@ -1,3 +1,4 @@
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -104,8 +105,19 @@ fn forbidden_in_runtime_dir(runtime_dir: &Path) -> Vec<Forbidden> {
     list
 }
 
+/// A mount source that passed [`validate_mount_source`], canonical, with what
+/// its type on disk makes of it. The type is read once, there: checking it
+/// again could find another one than the one validated.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ValidatedSource {
+    /// A directory or a file: bind-mounted.
+    Bind(PathBuf),
+    /// A unix socket: forwarded.
+    Forward(PathBuf),
+}
+
 /// Validate that a mount source is authorized before binding it into the
-/// container.
+/// container, or forwarding it.
 ///
 /// Security rules (enforced in order):
 ///
@@ -113,24 +125,25 @@ fn forbidden_in_runtime_dir(runtime_dir: &Path) -> Vec<Forbidden> {
 ///    ([`canonicalize_in_home`]).
 /// 2. The canonical path must pass every entry in `forbidden` - any match
 ///    (exact or subtree, depending on the variant) causes rejection.
-/// 3. The canonical path must be under `home` - mounting outside `$HOME` is
-///    rejected.
-/// 4. If the path is a directory, it must be an exact match for an entry in
-///    `allowed_dirs` (which the caller must canonicalize with
-///    [`canonicalize_in_home`]). If it is a file, it must be an exact match for
-///    an entry in `allowed_files` (same). Subtree matching is intentionally
-///    rejected - only explicitly listed paths can be mounted. Sockets and other
-///    special files are rejected.
+/// 3. The canonical path must be under `home`, or for a socket, under `home` or
+///    `runtime_dir` (canonical).
+/// 4. It must be an exact match for an entry of the allowlist of its type:
+///    `allowed_dirs`, `allowed_files` or `allowed_sockets` (which the caller
+///    must canonicalize with [`canonicalize_in_home`]). Subtree matching is
+///    intentionally rejected - only explicitly listed paths can be mounted.
+///    Other special files are rejected.
 ///
 /// Empty allowlists are fine: nothing can be mounted, and an instance that
 /// mounts nothing does not call this.
 pub fn validate_mount_source(
     path: &Path,
     home: &Path,
+    runtime_dir: &Path,
     forbidden: &[Forbidden],
     allowed_dirs: &[PathBuf],
     allowed_files: &[PathBuf],
-) -> Result<PathBuf> {
+    allowed_sockets: &[PathBuf],
+) -> Result<ValidatedSource> {
     let canonical = canonicalize_in_home(path, home)?;
 
     for entry in forbidden {
@@ -139,23 +152,44 @@ pub fn validate_mount_source(
             .with_context(|| format!("cannot mount {}", path.display()))?;
     }
 
-    if !is_under_or_eq(&canonical, home) {
+    let in_home = is_under_or_eq(&canonical, home);
+    let file_type = canonical
+        .metadata()
+        .with_context(|| format!("cannot read {}", path.display()))?
+        .file_type();
+
+    if file_type.is_socket() {
+        if !in_home && !is_under_or_eq(&canonical, runtime_dir) {
+            bail!(
+                "socket {} is not under {} or {}",
+                path.display(),
+                home.display(),
+                runtime_dir.display(),
+            );
+        }
+        if !allowed_sockets.contains(&canonical) {
+            bail!(
+                "socket {} is not in the allowed_sockets list (exact match required)",
+                path.display(),
+            );
+        }
+        return Ok(ValidatedSource::Forward(canonical));
+    }
+
+    if !in_home {
         bail!("{} is not under {}", path.display(), home.display());
     }
 
-    let is_dir = canonical.is_dir();
-    let is_file = canonical.is_file();
-
-    if is_dir {
-        if !allowed_dirs.iter().any(|d| d == &canonical) {
+    if file_type.is_dir() {
+        if !allowed_dirs.contains(&canonical) {
             bail!(
                 "directory {} is not in the allowed_dirs list (exact match required, subtrees are \
                  not allowed)",
                 path.display(),
             );
         }
-    } else if is_file {
-        if !allowed_files.iter().any(|f| f == &canonical) {
+    } else if file_type.is_file() {
+        if !allowed_files.contains(&canonical) {
             bail!(
                 "file {} is not in the allowed_files list (exact match required)",
                 path.display(),
@@ -163,12 +197,12 @@ pub fn validate_mount_source(
         }
     } else {
         bail!(
-            "{} is neither a regular file nor a directory",
+            "{} is neither a directory, a regular file nor a socket",
             path.display(),
         );
     }
 
-    Ok(canonical)
+    Ok(ValidatedSource::Bind(canonical))
 }
 
 #[cfg(test)]
@@ -249,9 +283,11 @@ mod tests {
             let result = validate_mount_source(
                 &home.join(path),
                 &home,
+                &home.join("no-runtime-dir"),
                 &forbidden,
                 &allowed_dirs,
                 &allowed_files,
+                &[],
             );
             match (refused, result) {
                 (None, Ok(_)) => {},
@@ -277,12 +313,88 @@ mod tests {
         let err = validate_mount_source(
             &dotfiles,
             &home,
+            &home.join("no-runtime-dir"),
             &forbidden,
             std::slice::from_ref(&dotfiles),
+            &[],
             &[],
         )
         .unwrap_err();
         assert!(format!("{err:#}").contains("path contains ~/.ssh"));
+    }
+
+    /// Each type goes by its own allowlist and roots: a socket may live under
+    /// `$XDG_RUNTIME_DIR`, a directory or a file may not.
+    #[test]
+    fn the_type_on_disk_picks_the_allowlist() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tmp.path().canonicalize().unwrap();
+        let (home, run, elsewhere) = (tmp.join("home"), tmp.join("run"), tmp.join("elsewhere"));
+        for dir in [&home, &run, &elsewhere, &home.join("dir"), &run.join("dir")] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(home.join("file"), "").unwrap();
+        let sockets = [
+            "home/s.sock",
+            "run/s.sock",
+            "elsewhere/s.sock",
+            "run/other.sock",
+        ];
+        let _listeners: Vec<_> = sockets
+            .iter()
+            .map(|socket| std::os::unix::net::UnixListener::bind(tmp.join(socket)).unwrap())
+            .collect();
+        // Every path is in every list: only the type decides which one counts.
+        let listed: Vec<_> = [
+            "home/dir",
+            "home/file",
+            "home/s.sock",
+            "run/s.sock",
+            "run/dir",
+            "elsewhere/s.sock",
+        ]
+        .iter()
+        .map(|path| tmp.join(path))
+        .collect();
+        let validate = |path: &str, dirs: &[PathBuf], files: &[PathBuf], sockets: &[PathBuf]| {
+            validate_mount_source(&tmp.join(path), &home, &run, &[], dirs, files, sockets)
+                .map_err(|err| format!("{err:#}"))
+        };
+        let all = |path: &str| validate(path, &listed, &listed, &listed);
+
+        assert_eq!(
+            all("home/dir"),
+            Ok(ValidatedSource::Bind(tmp.join("home/dir")))
+        );
+        assert_eq!(
+            all("home/file"),
+            Ok(ValidatedSource::Bind(tmp.join("home/file")))
+        );
+        assert_eq!(
+            all("home/s.sock"),
+            Ok(ValidatedSource::Forward(tmp.join("home/s.sock")))
+        );
+        assert_eq!(
+            all("run/s.sock"),
+            Ok(ValidatedSource::Forward(tmp.join("run/s.sock")))
+        );
+        assert!(all("run/dir").unwrap_err().contains("is not under"));
+        assert!(
+            all("elsewhere/s.sock")
+                .unwrap_err()
+                .contains("is not under")
+        );
+        assert!(
+            all("run/other.sock")
+                .unwrap_err()
+                .contains("not in the allowed_sockets")
+        );
+        let socket = validate("home/s.sock", &listed, &listed, &[]).unwrap_err();
+        assert!(socket.contains("not in the allowed_sockets"), "{socket}");
+        let dir = validate("home/dir", &[], &listed, &listed).unwrap_err();
+        assert!(dir.contains("not in the allowed_dirs"), "{dir}");
+        let file = validate("home/file", &listed, &[], &listed).unwrap_err();
+        assert!(file.contains("not in the allowed_files"), "{file}");
     }
 
     /// The real list, on sockets: each entry refuses its socket.

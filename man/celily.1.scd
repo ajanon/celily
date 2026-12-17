@@ -38,19 +38,22 @@ from *celily-config*(5).
 	Run as a VM instead of a container. Default: from _vm_, then false.
 
 *--mount* _SOURCE_*:*_TARGET_
-	Bind-mount a host directory or file into the container, read-only.
+	Bind-mount a host directory or file into the container, read-only, or
+	forward a host unix socket (see *Sockets* in *celily-config*(5)).
 	Repeatable. Source paths starting with *~* expand to the host home
 	directory; target paths starting with *~* expand to the container home
 	directory, and must then be absolute, without *..*, and clear of
 	*/run/celily*.
 	*Every mount source must be under the current user's $HOME directory
-	and must be listed exactly in* _allowed_dirs_ *or* _allowed_files_ *(see*
-	*celily-config*(5)*).* *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*,
+	(a socket: or $XDG_RUNTIME_DIR) and must be listed exactly in the
+	allowlist of its type,* _allowed_dirs_, _allowed_files_ or
+	_allowed_sockets_ (see *celily-config*(5)). *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*,
 	and *~/.local/share* are permanently forbidden (exact match only -- children
 	can be mounted). *$XDG_CONFIG_HOME/celily*, *~/.ssh*, *~/.gnupg*, and
 	*~/.local/share/keyrings* are permanently forbidden along with everything
 	underneath them and every directory containing them, regardless of the
-	allowlists.
+	allowlists, and so are the secret, session and container control sockets
+	under *$XDG_RUNTIME_DIR*.
 
 *--cpu* _N_
 	Number of vCPUs. Default: from _limits.cpu_, then 2.
@@ -288,15 +291,19 @@ container starts:
 
 *3. Exact-match allowlist*
 	The source must be listed exactly (not as a subtree) in
-	_allowed_dirs_ (for directories) or _allowed_files_ (for files) in
-	the config. Subtrees of allowed directories are not implicitly allowed.
+	_allowed_dirs_ (for directories), _allowed_files_ (for files) or
+	_allowed_sockets_ (for unix sockets) in the config, and in one of
+	them only. Subtrees of allowed directories are not implicitly allowed.
 
 *4. Symlinks and special files rejected*
 	A source, or an allowlist entry, that goes through a symlink under
 	*$HOME* is rejected: what the sandbox produces can carry symlinks to
 	the host (a worktree commit, once checked out), and the next run would
-	follow one. Sockets and other special files are rejected too. Only
-	regular files and directories can be mounted.
+	follow one. Special files other than sockets are rejected too.
+
+A socket is forwarded, not bind-mounted, and may also live under
+*$XDG_RUNTIME_DIR*, where its secret, session and container control
+sockets are forbidden (see *Sockets* in *celily-config*(5)).
 
 These rules exist because the tools run inside the container (e.g. coding
 agents) may execute arbitrary commands. The allowlist is therefore the
@@ -315,6 +322,11 @@ ignored files (*.env*, local credentials, build output) and, in a
 repository, all of *.git*: remote URLs (some embed credentials), stashes,
 the reflog, and every local branch. Worktree mode mounts the project the
 same way. Keep secrets out of mounted directories.
+
+The instance's users are strangers to the host: none is mapped to yours.
+In a mounted directory, they read what any other local user may read,
+and connect to the sockets any other local user may connect to (writable
+by others): the socket rules above do not see those.
 
 ## Read-only mounts
 

@@ -25,7 +25,8 @@ pub struct Args {
     #[arg(long)]
     pub vm: bool,
 
-    /// Mount a host directory or file into the container, read-only: SOURCE:TARGET
+    /// Mount a host directory or file (read-only) or unix socket (forwarded)
+    /// into the container: SOURCE:TARGET
     #[arg(long = "mount", value_name = "SOURCE:TARGET", value_parser = parse_cli_mount)]
     pub cli_mounts: Vec<CliMount>,
 

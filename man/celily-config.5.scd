@@ -114,8 +114,8 @@ result of the previous ones, with the following rules:
 *Lists*
 	Lists are concatenated in fragment order. This applies to _mounts_,
 	_volumes_, _proxy_, _network.allow_, _allowed_dirs_, _allowed_files_,
-	_pass_env_, and _pre_run_ (a single script per fragment, collected
-	into a list).
+	_allowed_sockets_, _pass_env_, and _pre_run_ (a single script per
+	fragment, collected into a list).
 
 *Maps*
 	Maps are merged; a later fragment's entries override earlier entries
@@ -272,10 +272,17 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 	File paths that may be bind-mounted. A leading *~* expands to the
 	host home directory. Same security model as _allowed_dirs_: exact
 	match only, must be under *$HOME*. A path is listed in one allowlist
-	only, the one of its type: in both, it is an error.
+	only, the one of its type: in two, it is an error.
 
-Both default to empty: nothing can be mounted, the project included, and
-an instance that mounts nothing needs neither.
+*allowed_sockets* = _[paths]_
+	Unix socket paths that may be mounted, that is forwarded (see
+	*[[mounts]] SECTION*). A leading *~* expands to the host home directory.
+	Exact match only, under *$HOME* or *$XDG_RUNTIME_DIR* (falling back to
+	*/run/user/<uid>*). A socket is more than a file: it lets the sandbox
+	talk to a host service as you.
+
+All three default to empty: nothing can be mounted, the project included,
+and an instance that mounts nothing needs none.
 
 *pass_env* = _[strings]_
 	Names of host environment variables to forward into the container.
@@ -411,21 +418,28 @@ Resource limits for *celily*(1). All fields are optional.
 
 # [[mounts]] SECTION
 
-Array of bind mounts added to every container, read-only (see *Read-only
-mounts* in *celily*(1)). Each entry has two fields.
-*All mount sources must be under the current user's $HOME directory
-and must match an entry (exact match) in* _allowed_dirs_ *or*
-_allowed_files_. *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*, and *~/.local/share* are
+Array of mounts added to every container: host directories and files,
+bind-mounted read-only (see *Read-only mounts* in *celily*(1)), and host
+unix sockets, forwarded (see *Sockets* below). The type is the one on disk,
+and picks the allowlist the source must be in.
+*All mount sources must be under the current user's $HOME directory (or,
+for a socket, under $XDG_RUNTIME_DIR) and must match an entry (exact
+match) in the allowlist of their type:* _allowed_dirs_, _allowed_files_
+or _allowed_sockets_. *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*, and *~/.local/share* are
 permanently forbidden (exact match only -- children can be mounted).
 *$XDG_CONFIG_HOME/celily*, *~/.ssh*, *~/.gnupg*, and
 *~/.local/share/keyrings* are permanently forbidden along with everything
 underneath them and every directory containing them, regardless of the
-allowlists.
+allowlists. So are these, under *$XDG_RUNTIME_DIR*: *ssh-agent.socket*,
+*gnupg/*, *keyring/*, *rbw/*, *gcr/*, *p11-kit/*, *systemd/*, *podman/*,
+*docker.sock*, and *bus* (exact match): secrets, session control and
+container management.
 
 *source* = _path_ (required)
-	Host directory or file to mount. A leading *~* expands to the host
-	home directory. The resolved path must be listed exactly in
-	_allowed_dirs_ (for directories) or _allowed_files_ (for files).
+	Host directory, file or unix socket to mount. A leading *~* expands to
+	the host home directory. The resolved path must be listed exactly in
+	_allowed_dirs_ (for directories), _allowed_files_ (for files) or
+	_allowed_sockets_ (for sockets).
 
 *target* = _path_ (required)
 	Mount point inside the container. A leading *~* expands to the container
@@ -442,6 +456,41 @@ target = "~/.pi"
 [[mounts]]
 source = "~/Projects/client"
 target = "/mnt/client"
+```
+
+*Sockets*
+
+A host unix socket is not bind-mounted: *celily* listens on a socket of
+its own, in the directory it mounts at */run/celily/sockets*, and makes
+the target a symlink to it. For each connection the instance makes there,
+*celily* connects to the source, by path, and passes bytes both ways. A
+restarted service is found again; a service started by systemd socket
+activation starts on the first connection. Any process of the instance
+can connect, 64 connections at once at most. The target must not exist in
+the instance.
+
+The host service sees *celily*, that is you, as its client: a socket lets
+the sandbox act as you towards that service, within what the service
+allows. Prefer a socket that filters, such as *xdg-dbus-proxy*(1) in
+front of the session bus, to the service's own.
+
+Bytes only: file descriptors are never passed, either way. Protocols
+that pass them (Wayland, PipeWire, D-Bus calls carrying fds) fail. D-Bus
+clients authenticate with the uid they run as in the instance, which the
+bus compares to its peer's, yours: run the client as a user whose uid,
+_container_uid_, is yours on the host.
+
+The socket is resolved again for each connection, after *celily* checked
+it once at start: a host process replacing it in between is trusted.
+
+Example, notifications through *xdg-dbus-proxy*(1) listening at
+*$XDG_RUNTIME_DIR/dbus-notifications.sock* on the host:
+```
+allowed_sockets = ["/run/user/1000/dbus-notifications.sock"]
+
+[[mounts]]
+source = "/run/user/1000/dbus-notifications.sock"
+target = "/run/dbus-notifications.sock"
 ```
 
 # [[volumes]] SECTION

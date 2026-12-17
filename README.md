@@ -158,12 +158,13 @@ Note: this assumes XDG_CONFIG_DIR or HOME are not compromised.
 
 ### Mount security
 
-Every mount is read-only. Its source is validated before the container starts,
-and:
+Every directory or file mount is read-only; a unix socket is forwarded, bytes
+only. A source is validated before the container starts, and:
 
-- Must be under the current user's `$HOME`.
-- Must be listed exactly in `allowed_dirs` (for directories) or `allowed_files`
-  (for files). Subtrees are not implicitly allowed.
+- Must be under the current user's `$HOME` (a socket: or `$XDG_RUNTIME_DIR`).
+- Must be listed exactly in the allowlist of its type: `allowed_dirs`,
+  `allowed_files` or `allowed_sockets`, and in one only. Subtrees are not
+  implicitly allowed.
 - Several paths are permanently forbidden, to avoid mistakes:
   - `$HOME`, `~/.config`, `~/.local`, `~/.local/share` (subdirs or individual
     files are allowed mounted)
@@ -171,8 +172,10 @@ and:
   - `~/.ssh`, `~/.gnupg`, `~/.local/share/keyrings`
   - any directory containing one of the three above (e.g. through a symlinked
     dotfiles layout)
+  - secret, session and container control sockets under `$XDG_RUNTIME_DIR` (gpg,
+    ssh and keyring agents, the session bus, systemd, podman, docker)
 - Sources and allowlist entries going through a symlink under `$HOME` are
-  rejected, as are sockets and special files.
+  rejected, as are special files other than sockets.
 
 ### Network isolation
 
@@ -189,6 +192,8 @@ Every invocation gets a per-instance MITM proxy, and nothing else.
   passes each connection on through a mounted unix socket.
 - No DNS in the container: names do not resolve there. Clients behind the proxy
   send it the names they connect to.
+- Socket mounts, if any, are the other way out: to the one host service behind
+  each, through celily, bytes only.
 
 ### Secrets
 
