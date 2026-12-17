@@ -11,7 +11,7 @@ use crate::config::{Config, WorktreeConfig};
 use crate::util::{expand_tilde, git_config, instance_name, is_valid_username};
 use crate::validate::{
     canonicalize_in_home,
-    forbidden_mounts,
+    forbidden_paths,
     validate_mount_source,
     validate_proxy_connect,
 };
@@ -178,7 +178,14 @@ pub fn resolve_context(
     let canon_allowed_dirs = canonicalize_allowlist("allowed_dirs", allowed_dirs)?;
     let canon_allowed_files = canonicalize_allowlist("allowed_files", allowed_files)?;
 
-    let forbidden = forbidden_mounts(home_canon, config_dir)?;
+    let host_uid = nix::unistd::Uid::current().as_raw();
+    let host_gid = nix::unistd::Gid::current().as_raw();
+    let runtime_dir = env::var_os("XDG_RUNTIME_DIR").map_or_else(
+        || PathBuf::from(format!("/run/user/{host_uid}")),
+        PathBuf::from,
+    );
+    let runtime_dir = runtime_dir.canonicalize().unwrap_or(runtime_dir);
+    let forbidden = forbidden_paths(home_canon, config_dir, &runtime_dir)?;
     for mount in &mut mounts {
         mount.source = validate_mount_source(
             &mount.source,
@@ -225,11 +232,9 @@ pub fn resolve_context(
     let secure_boot = cfg.secure_boot.unwrap_or(true);
 
     // Validate proxy devices and convert to backend Device::Proxy.
-    let host_uid = nix::unistd::Uid::current().as_raw();
-    let host_gid = nix::unistd::Gid::current().as_raw();
     let mut extra_devices: Vec<Device> = Vec::new();
     for proxy in &cfg.proxy {
-        let socket = validate_proxy_connect(&proxy.connect, home_canon, host_uid)?;
+        let socket = validate_proxy_connect(&proxy.connect, home_canon, &runtime_dir, &forbidden)?;
         let socket = socket
             .to_str()
             .with_context(|| format!("proxy socket {} is not UTF-8", socket.display()))?;

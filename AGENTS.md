@@ -223,11 +223,13 @@ Forbidden path types:
   `$HOME`, `~/.config`, `~/.local`, `~/.local/share`
 - **Subtree blocked** (everything underneath blocked, and every path containing
   it, for symlinked layouts): `~/.config/celily`, `~/.ssh`, `~/.gnupg`,
-  `~/.local/share/keyrings`
+  `~/.local/share/keyrings`, and the secret, session and container control
+  sockets under `$XDG_RUNTIME_DIR` (`$XDG_RUNTIME_DIR/bus`: exact)
 
-If you add a new forbidden path, decide whether it should be `Forbidden::exact`
-or `Forbidden::under`, and update `forbidden_mounts` (where the list is built),
-its test, and the man pages.
+One list for mounts and proxied sockets (`forbidden_paths`): a socket under
+`~/.gnupg` is caught like a file there. If you add a new forbidden path, decide
+whether it should be `Forbidden::exact` or `Forbidden::under`, and update
+`forbidden_paths` (where the list is built), its tests, and the man pages.
 
 **Worktree mode**: the project, `.git` included, is mounted read-only. The init
 script (`celily/share/worktree-init.sh`) clones it with `--shared` into
