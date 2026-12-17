@@ -181,7 +181,7 @@ list order):
 
 - Scalar fields: the later fragment wins if present, otherwise the earlier value
   stays.
-- Lists (`mounts`, `volumes`, `proxy`, `allowed_dirs`, `allowed_files`,
+- Lists (`mounts`, `volumes`, `allowed_dirs`, `allowed_files`,
   `allowed_sockets`, `pass_env`, `pre_run`): concatenated in fragment order.
   `pre_run` is a single string per file in TOML, collected into a list; every
   script runs, in that order. The `allow` sub-list inside `[network]` is also
@@ -258,10 +258,10 @@ Forbidden path types:
   `~/.local/share/keyrings`, and the secret, session and container control
   sockets under `$XDG_RUNTIME_DIR` (`$XDG_RUNTIME_DIR/bus`: exact)
 
-One list for mounts and proxied sockets (`forbidden_paths`): a socket under
-`~/.gnupg` is caught like a file there. If you add a new forbidden path, decide
-whether it should be `Forbidden::exact` or `Forbidden::under`, and update
-`forbidden_paths` (where the list is built), its tests, and the man pages.
+One list for every mount type (`forbidden_paths`): a socket under `~/.gnupg` is
+caught like a file there. If you add a new forbidden path, decide whether it
+should be `Forbidden::exact` or `Forbidden::under`, and update `forbidden_paths`
+(where the list is built), its tests, and the man pages.
 
 **Worktree mode**: the project, `.git` included, is mounted read-only. The init
 script (`celily/share/worktree-init.sh`) clones it with `--shared` into
@@ -360,8 +360,6 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
 - `pre_run` -- inline script run before the main command; one per fragment, all
   of them run (in fragment order), first failure aborts. stdin `/dev/null`,
   stdout to stderr, no tty (see Standard streams)
-- `[[proxy]]` -- Unix socket proxy devices (host socket, listening in the
-  instance); see `celily-config.5`
 
 ### Profiles and fragments
 

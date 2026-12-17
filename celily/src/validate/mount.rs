@@ -6,10 +6,10 @@ use anyhow::{Context, Result, bail};
 use super::{Forbidden, canonicalize_in_home};
 use crate::util::is_under_or_eq;
 
-/// Paths no mount may expose and no proxied socket may lead to, whatever the
-/// allowlists say: one list for both, so a socket under `~/.gnupg` is caught
-/// like a file there. `home` and `runtime_dir` are canonical. Missing paths
-/// are skipped: no `~/.ssh`, nothing to protect.
+/// Paths no mount may expose, whatever the allowlists say: one list for
+/// every type, so a socket under `~/.gnupg` is caught like a file there. `home`
+/// and `runtime_dir` are canonical. Missing paths are skipped: no `~/.ssh`,
+/// nothing to protect.
 pub fn forbidden_paths(
     home: &Path,
     config_dir: &Path,
