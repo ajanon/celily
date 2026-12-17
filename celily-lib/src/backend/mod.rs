@@ -153,4 +153,10 @@ pub trait InstanceBackend: Send + Sync {
         uid: u32,
         gid: u32,
     ) -> Result<(), Self::Error>;
+
+    /// Create a symlink at `path` inside the instance, pointing to `target`.
+    /// The parent directory must exist. Anything at `path` is an error,
+    /// unless it is this very symlink.
+    async fn create_symlink(&self, name: &str, path: &str, target: &str)
+    -> Result<(), Self::Error>;
 }

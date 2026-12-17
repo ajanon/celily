@@ -289,6 +289,22 @@ impl crate::backend::InstanceBackend for LxcBackend {
             .run_with_stdin(content)
             .await
     }
+
+    async fn create_symlink(
+        &self,
+        name: &str,
+        path: &str,
+        target: &str,
+    ) -> Result<(), Self::Error> {
+        // Owned by root, whatever --uid says. No --create-dirs: LXD makes
+        // missing directories 0750. A ':' in `path` reads as a remote name:
+        // refused by the CLI, there is no such remote.
+        let dest = format!("{name}/{path}");
+        self.lxc_project_command_async()
+            .args(["file", "create", "--type=symlink", &dest, target])
+            .run()
+            .await
+    }
 }
 
 impl LxcBackend {

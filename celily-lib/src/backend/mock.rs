@@ -31,6 +31,7 @@ pub enum MockInstanceCall {
     Exec { name: String },
     ExecStdout { name: String },
     WriteFile { name: String, path: String },
+    CreateSymlink { name: String, path: String },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -135,6 +136,22 @@ impl super::InstanceBackend for MockInstanceBackend {
             .lock()
             .unwrap()
             .push(MockInstanceCall::WriteFile {
+                name: name.to_string(),
+                path: path.to_string(),
+            });
+        Ok(())
+    }
+
+    async fn create_symlink(
+        &self,
+        name: &str,
+        path: &str,
+        _target: &str,
+    ) -> Result<(), Self::Error> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(MockInstanceCall::CreateSymlink {
                 name: name.to_string(),
                 path: path.to_string(),
             });

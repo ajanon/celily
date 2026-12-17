@@ -34,7 +34,7 @@ pub enum ForwardError {
 }
 
 /// The socket of socket mount `index`, in the sockets directory.
-fn socket_name(index: usize) -> String {
+pub(crate) fn socket_name(index: usize) -> String {
     format!("mount-{index}.sock")
 }
 

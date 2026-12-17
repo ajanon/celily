@@ -8,7 +8,7 @@ use tracing::{debug, info};
 
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend};
-use crate::network::{HTTP_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError};
+use crate::network::{HTTP_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError, socket_name};
 
 /// celily's directory in the instance: everything it places there, and
 /// nothing else, so no mount or volume target may overlap it.
@@ -123,11 +123,14 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
         self.mount_sockets().await?;
         self.push_relay().await?;
         let http_relay = self.start_relay().await?;
+        self.link_sockets().await?;
 
         {
             let mut parents = BTreeSet::new();
-            for mount in &self.config.mounts {
-                let mut current = mount.target.parent();
+            let targets = self.config.mounts.iter().map(|mount| &mount.target);
+            let sockets = self.config.sockets.iter().map(|socket| &socket.target);
+            for target in targets.chain(sockets) {
+                let mut current = target.parent();
                 while let Some(parent) = current {
                     if parent == self.config.container_home
                         || !parent.starts_with(&self.config.container_home)
@@ -179,6 +182,42 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
             .add_device(&self.config.name, SOCKETS_DEVICE, &sockets)
             .await
             .map_err(|e| InstanceError::backend("failed to mount celily's sockets", e))
+    }
+
+    /// Make each socket mount's target a symlink to its socket in the
+    /// sockets directory. After the sockets mount: a target on /run would be
+    /// hidden by systemd's tmpfs otherwise. Parents come from `mkdir -p`,
+    /// root's and 0755: LXD's `--create-dirs` makes them 0750, which the
+    /// instance's user could not go through outside its home.
+    async fn link_sockets(&self) -> Result<(), InstanceError<IB::Error>> {
+        if self.config.sockets.is_empty() {
+            return Ok(());
+        }
+        let parents: Vec<String> = self
+            .config
+            .sockets
+            .iter()
+            .filter_map(|socket| socket.target.parent())
+            .map(|parent| parent.display().to_string())
+            .collect();
+        let mut mkdir = vec!["mkdir", "-p"];
+        mkdir.extend(parents.iter().map(String::as_str));
+        self.backend
+            .exec_stdout(&self.config.name, &mkdir)
+            .await
+            .map_err(|e| InstanceError::backend("failed to create socket mount parents", e))?;
+        for (index, socket) in self.config.sockets.iter().enumerate() {
+            let link = format!("{SOCKETS_DIR}/{}", socket_name(index));
+            self.backend
+                .create_symlink(
+                    &self.config.name,
+                    &socket.target.display().to_string(),
+                    &link,
+                )
+                .await
+                .map_err(|e| InstanceError::backend("failed to link a socket mount", e))?;
+        }
+        Ok(())
     }
 
     /// Push `celily-relay` into the instance.
