@@ -1,3 +1,4 @@
+mod forward;
 mod handler;
 pub mod params;
 mod proxelar;
@@ -6,6 +7,7 @@ pub mod rule;
 
 use std::collections::HashMap;
 
+pub use forward::{ForwardError, SocketForwards};
 pub use params::NetworkParams;
 pub(crate) use proxelar::HTTP_SOCKET;
 pub use proxelar::{ProxelarError, ProxelarGuard};

@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 /// Access mode for a storage volume.
@@ -18,4 +19,17 @@ pub enum AccessMode {
 pub struct Mount {
     pub source: PathBuf,
     pub target: PathBuf,
+}
+
+/// A host unix socket, reachable in the instance at `target`: celily
+/// connects to `source` for each connection made there, and passes bytes,
+/// never file descriptors.
+#[derive(Debug, Clone)]
+pub struct SocketMount {
+    pub source: PathBuf,
+    pub target: PathBuf,
+    /// Connections forwarded at once. Past it, new ones are closed as they
+    /// come: each costs celily two file descriptors, and the host service a
+    /// client.
+    pub max_connections: NonZeroUsize,
 }
