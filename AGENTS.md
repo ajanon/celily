@@ -208,7 +208,6 @@ boundary.
 **Mount validation security model** (`validate_mount_source` in
 `celily/src/validate/mount.rs`):
 
-1. At least one of `allowed_dirs` or `allowed_files` must be non-empty.
 1. The path must not go through a symlink under `$HOME`.
 1. Forbidden paths are checked first -- any match (exact or subtree, depending
    on variant) is a hard rejection.
@@ -218,6 +217,10 @@ boundary.
    special files are rejected. A path in both lists is refused before any mount
    is checked (`resolve_context`, canonical forms): the list a path is in is the
    type the user approved it as.
+
+Empty allowlists are fine: nothing can be mounted then, and an instance that
+mounts nothing (no project, no `[[mounts]]`) never calls
+`validate_mount_source`.
 
 Forbidden path types:
 
@@ -317,8 +320,8 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
 - `secret_provider` -- name of the active secret provider (currently only
   `"rbw"`); used for `auth.secret` in network allow rules. If absent, auth
   secrets are not resolved and will error if referenced
-- `allowed_dirs` / `allowed_files` -- mandatory (at least one non-empty);
-  exact-match allowlists for mount sources
+- `allowed_dirs` / `allowed_files` -- exact-match allowlists for mount sources
+  (default: empty, nothing can be mounted)
 - `[limits]` -- cpu, memory, disk, processes, disk_priority, memory_enforce
   (container-only limits warn on VMs but are passed through)
 - `[network]` -- network isolation config: `allow` rules use a `type`

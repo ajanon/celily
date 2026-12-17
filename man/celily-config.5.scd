@@ -259,7 +259,7 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 	overrides).
 
 *allowed_dirs* = _[paths]_
-	*Required.* Directory paths that may be bind-mounted. A leading *~* expands to
+	Directory paths that may be bind-mounted. A leading *~* expands to
 	the host home directory. Every mount source (including the current working
 	directory) must be under the current user's *$HOME*, and must be an
 	exact match for an entry in this list. Subtree matching is intentionally
@@ -269,10 +269,13 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 	next run would follow one. Missing entries are skipped with a warning.
 
 *allowed_files* = _[paths]_
-	*Required.* File paths that may be bind-mounted. A leading *~* expands to the
+	File paths that may be bind-mounted. A leading *~* expands to the
 	host home directory. Same security model as _allowed_dirs_: exact
 	match only, must be under *$HOME*. A path is listed in one allowlist
 	only, the one of its type: in both, it is an error.
+
+Both default to empty: nothing can be mounted, the project included, and
+an instance that mounts nothing needs neither.
 
 *pass_env* = _[strings]_
 	Names of host environment variables to forward into the container.
