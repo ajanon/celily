@@ -3,7 +3,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use celily_lib::{AccessMode, Device, InstanceKind, Mount, NetworkRule};
+use celily_lib::{Device, InstanceKind, Mount, NetworkRule};
 
 use crate::cli::Args;
 use crate::config::network::ConfigNetworkRule;
@@ -33,7 +33,6 @@ pub struct RunContext {
     pub container_gid: u32,
     pub project_dir: PathBuf,
     pub container_home: PathBuf,
-    pub raw_idmap: Option<String>,
     pub mounts: Vec<Mount>,
     pub env_map: HashMap<String, String>,
     pub name: String,
@@ -122,7 +121,7 @@ pub fn resolve_context(
 
     let project_target = expand_tilde(Path::new(&project_target_str), &container_home);
 
-    // --- Worktree / read-only / mount-project resolution ---
+    // --- Worktree / mount-project resolution ---
     let worktree_enabled = args.worktree.is_some();
 
     // Project mount: CLI flags take priority, then config, with a default
@@ -130,12 +129,6 @@ pub fn resolve_context(
     let mount_project = worktree_enabled
         || args.mount_project
         || (!args.no_mount_project && cfg.mount_project.unwrap_or(false));
-
-    // Worktree mode never mounts .git read-write: the sandbox could plant
-    // hooks/config that run on the host. Commits leave via git_remote.rs.
-    let project_readwrite = !worktree_enabled
-        && (args.project_readwrite
-            || (!args.no_project_readwrite && cfg.project_readwrite.unwrap_or(false)));
 
     let effective_cwd = if mount_project {
         project_target.clone()
@@ -148,27 +141,16 @@ pub fn resolve_context(
         mounts.push(Mount {
             source: cwd.to_path_buf(),
             target: project_target.clone(),
-            access: if project_readwrite {
-                AccessMode::ReadWrite
-            } else {
-                AccessMode::ReadOnly
-            },
         });
     }
 
     mounts.extend(cfg.mounts.iter().map(|m| Mount {
         source: expand_tilde(&m.source, home),
         target: expand_tilde(&m.target, &container_home),
-        access: m.access,
     }));
     mounts.extend(args.cli_mounts.iter().map(|m| Mount {
         source: expand_tilde(&m.source, home),
         target: expand_tilde(&m.target, &container_home),
-        access: if m.readwrite {
-            AccessMode::ReadWrite
-        } else {
-            AccessMode::ReadOnly
-        },
     }));
 
     // Pre-canonicalize allowlists once so validate_mount_source doesn't
@@ -198,38 +180,14 @@ pub fn resolve_context(
 
     let forbidden = forbidden_mounts(home_canon, config_dir)?;
     for mount in &mut mounts {
-        let canonical = validate_mount_source(
+        mount.source = validate_mount_source(
             &mount.source,
             home_canon,
             &forbidden,
             &canon_allowed_dirs,
             &canon_allowed_files,
         )?;
-        if mount.access == AccessMode::ReadWrite {
-            tracing::warn!(
-                "{} is mounted read-write: the host may later run or follow what the sandbox \
-                 writes there (scripts, git hooks, symlinks)",
-                canonical.display(),
-            );
-        }
-        mount.source = canonical;
     }
-
-    // Only a read-write bind mount needs the host user mapped: without it,
-    // the host user's files show up as nobody, and an escape from the
-    // container lands on an unmapped uid instead of the host user's.
-    // Volumes don't count: LXD shifts them to whatever map the container has.
-    let needs_idmap = mounts.iter().any(|m| m.access == AccessMode::ReadWrite);
-    let raw_idmap = match kind {
-        InstanceKind::Container if needs_idmap => {
-            let host_uid = nix::unistd::Uid::current().as_raw();
-            let host_gid = nix::unistd::Gid::current().as_raw();
-            Some(format!(
-                "uid {host_uid} {container_uid}\ngid {host_gid} {container_gid}"
-            ))
-        },
-        InstanceKind::Container | InstanceKind::Vm => None,
-    };
 
     let mut env_map: HashMap<String, String> = cfg.env.clone();
     for name in cfg.pass_env.iter().chain(args.cli_pass_env.iter()) {
@@ -271,7 +229,7 @@ pub fn resolve_context(
     let host_gid = nix::unistd::Gid::current().as_raw();
     let mut extra_devices: Vec<Device> = Vec::new();
     for proxy in &cfg.proxy {
-        let socket = validate_proxy_connect(&proxy.connect, home_canon, host_uid, &mounts)?;
+        let socket = validate_proxy_connect(&proxy.connect, home_canon, host_uid)?;
         let socket = socket
             .to_str()
             .with_context(|| format!("proxy socket {} is not UTF-8", socket.display()))?;
@@ -306,7 +264,6 @@ pub fn resolve_context(
         container_gid,
         project_dir: effective_cwd,
         container_home,
-        raw_idmap,
         mounts,
         env_map,
         name,
@@ -360,67 +317,24 @@ pub async fn resolve_git_identity(
 
 #[cfg(test)]
 mod tests {
+    use celily_lib::AccessMode;
     use clap::Parser;
 
     use super::*;
 
-    /// Read-only by default, and always in worktree mode.
+    /// Not mounted by default; --mount-project and worktree mode mount it.
     #[test]
-    fn project_mount_access() {
-        use AccessMode::{ReadOnly, ReadWrite};
-
+    fn project_mount() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().canonicalize().unwrap();
         let (project, config_dir) = (home.join("project"), home.join(".config"));
         std::fs::create_dir_all(&project).unwrap();
         std::fs::create_dir_all(&config_dir).unwrap();
-        let access = |cli: &[&str], readwrite: Option<bool>| {
-            let args =
-                Args::try_parse_from([&["celily", "--mount-project"], cli].concat()).unwrap();
-            let cfg = Config {
-                project_readwrite: readwrite,
-                ..Config::default()
-            };
-            let ctx = resolve_context(
-                &args,
-                &cfg,
-                &project,
-                &home,
-                &home,
-                &config_dir,
-                std::slice::from_ref(&project),
-                &[],
-            )
-            .unwrap();
-            ctx.mounts[0].access
-        };
-        assert_eq!(access(&[], None), ReadOnly);
-        assert_eq!(access(&[], Some(false)), ReadOnly);
-        assert_eq!(access(&[], Some(true)), ReadWrite);
-        assert_eq!(access(&["--project-readwrite"], None), ReadWrite);
-        assert_eq!(access(&["--no-project-readwrite"], Some(true)), ReadOnly);
-        assert_eq!(access(&["-w", "foo"], Some(true)), ReadOnly);
-    }
-
-    /// raw.idmap only for a container with a read-write bind mount.
-    #[test]
-    fn raw_idmap_only_with_readwrite_mounts() {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().canonicalize().unwrap();
-        let (project, config_dir) = (home.join("project"), home.join(".config"));
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::create_dir_all(&config_dir).unwrap();
-        let idmap = |cli: &[&str], volume: bool| {
+        let sources = |cli: &[&str]| {
             let args = Args::try_parse_from([&["celily"], cli].concat()).unwrap();
-            let volumes = if volume {
-                "[[volumes]]\nname = \"v\"\ntarget = \"/v\"\naccess = \"readwrite\"\n"
-            } else {
-                ""
-            };
-            let cfg: Config = toml::from_str(volumes).unwrap();
             let ctx = resolve_context(
                 &args,
-                &cfg,
+                &Config::default(),
                 &project,
                 &home,
                 &home,
@@ -429,17 +343,11 @@ mod tests {
                 &[],
             )
             .unwrap();
-            ctx.raw_idmap.is_some()
+            ctx.mounts.into_iter().map(|m| m.source).collect::<Vec<_>>()
         };
-        assert!(!idmap(&[], false));
-        assert!(!idmap(&["--mount-project"], false));
-        assert!(!idmap(&["-w", "foo"], false));
-        assert!(!idmap(&["--mount-project"], true));
-        assert!(idmap(&["--mount-project", "--project-readwrite"], false));
-        assert!(!idmap(
-            &["--vm", "--mount-project", "--project-readwrite"],
-            false
-        ));
+        assert_eq!(sources(&[]), Vec::<PathBuf>::new());
+        assert_eq!(sources(&["--mount-project"]), [project.as_path()]);
+        assert_eq!(sources(&["-w", "foo"]), [project.as_path()]);
     }
 
     /// Volumes become devices, read-only by default, targets expanded like

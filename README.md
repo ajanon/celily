@@ -31,9 +31,10 @@ Each environment gets its own filesystem, isolated from the host by default.
 Directories/files can be added to an allowlist and automatically bind-mount as
 required (for configuration, additional projects, etc).
 
-State that must outlive the environment (e.g. a coding agent's sessions) can
-live on an LXD/Incus storage volume instead of a read-write mount: it has its
-own size and snapshots, and never lands on the host filesystem.
+Bind mounts are read-only: the sandbox writes nothing to the host filesystem.
+State that must outlive the environment (e.g. a coding agent's sessions) lives
+on an LXD/Incus storage volume: it has its own size and snapshots, and never
+lands on the host filesystem.
 
 #### Worktree mode
 
@@ -157,8 +158,8 @@ Note: this assumes XDG_CONFIG_DIR or HOME are not compromised.
 
 ### Mount security
 
-Every mount source is validated against an allowlist before the container starts
-and mounted read-only by default and:
+Every mount is read-only. Its source is validated before the container starts,
+and:
 
 - Must be under the current user's `$HOME`.
 - Must be listed exactly in `allowed_dirs` (for directories) or `allowed_files`

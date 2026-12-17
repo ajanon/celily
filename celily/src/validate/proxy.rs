@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use celily_lib::{AccessMode, Mount};
 
 use super::{Forbidden, canonicalize_in_home};
 use crate::util::is_under_or_eq;
@@ -20,17 +19,10 @@ use crate::util::is_under_or_eq;
 /// 3. The canonical path must pass every entry in the proxy-forbidden list
 /// 4. The canonical path must be under `$HOME` or the user's `$XDG_RUNTIME_DIR`
 ///    (defaulting to `/run/user/<uid>`).
-/// 5. The canonical path must not be under a read-write mount of `mounts`.
 ///
 /// LXD resolves the path again on every connection: hand it the canonical
-/// path this returns, never `connect`. 5 keeps the sandbox from swapping the
-/// socket for a symlink to another one during the session.
-pub fn validate_proxy_connect(
-    connect: &str,
-    home: &Path,
-    uid: u32,
-    mounts: &[Mount],
-) -> Result<PathBuf> {
+/// path this returns, never `connect`.
+pub fn validate_proxy_connect(connect: &str, home: &Path, uid: u32) -> Result<PathBuf> {
     let path_str = connect
         .strip_prefix("unix:")
         .context("proxy connect must start with `unix:` (only Unix sockets are supported)")?;
@@ -55,17 +47,6 @@ pub fn validate_proxy_connect(
             "proxy socket {path_str} is not under {} or {}",
             home.display(),
             runtime_dir.display(),
-        );
-    }
-
-    let writable = mounts
-        .iter()
-        .find(|m| m.access == AccessMode::ReadWrite && is_under_or_eq(&canonical, &m.source));
-    if let Some(mount) = writable {
-        bail!(
-            "proxy socket {path_str} is under the read-write mount {}: the sandbox could replace \
-             it",
-            mount.source.display(),
         );
     }
 
@@ -140,24 +121,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn proxy_socket_is_canonical_and_not_under_a_writable_mount() {
+    fn proxy_socket_is_canonical() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().canonicalize().unwrap();
         let run = home.join("run");
         std::fs::create_dir_all(&run).unwrap();
         let _listener = std::os::unix::net::UnixListener::bind(run.join("sock")).unwrap();
         let connect = format!("unix:{}/./run/sock", home.display());
-        let mount = |access| Mount {
-            source: run.clone(),
-            target: PathBuf::from("/run/host"),
-            access,
-        };
 
-        let socket = validate_proxy_connect(&connect, &home, 0, &[mount(AccessMode::ReadOnly)]);
+        let socket = validate_proxy_connect(&connect, &home, 0);
         assert_eq!(socket.unwrap(), run.join("sock"));
-        let err = validate_proxy_connect(&connect, &home, 0, &[mount(AccessMode::ReadWrite)])
-            .unwrap_err();
-        assert!(format!("{err:#}").contains("under the read-write mount"));
     }
 
     /// The real list: each entry refuses its socket.

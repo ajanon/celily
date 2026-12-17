@@ -25,8 +25,8 @@ pub struct Args {
     #[arg(long)]
     pub vm: bool,
 
-    /// Mount a host directory into the container: SOURCE:TARGET[:readwrite|readonly]
-    #[arg(long = "mount", value_name = "SOURCE:TARGET[:readwrite|readonly]", value_parser = parse_cli_mount)]
+    /// Mount a host directory or file into the container, read-only: SOURCE:TARGET
+    #[arg(long = "mount", value_name = "SOURCE:TARGET", value_parser = parse_cli_mount)]
     pub cli_mounts: Vec<CliMount>,
 
     /// CPU limit [default from limits.cpu, then 2]
@@ -109,14 +109,6 @@ pub struct Args {
     /// Conflicts with --mount-project and --worktree.
     #[arg(long, conflicts_with = "mount_project", conflicts_with = "worktree")]
     pub no_mount_project: bool,
-
-    /// Mount the project directory read-write, .git included
-    #[arg(long, conflicts_with = "worktree")]
-    pub project_readwrite: bool,
-
-    /// Mount the project directory read-only (overrides config)
-    #[arg(long, conflicts_with = "project_readwrite")]
-    pub no_project_readwrite: bool,
 }
 
 /// Generate shell completions and write them to `out`.
@@ -152,27 +144,17 @@ pub fn parse_worktree_name(s: &str) -> Result<String, String> {
 pub struct CliMount {
     pub source: PathBuf,
     pub target: PathBuf,
-    pub readwrite: bool,
 }
 
-/// Parse a `--mount` argument of the form `SOURCE:TARGET[:readwrite|readonly]`.
+/// Parse a `--mount` argument of the form `SOURCE:TARGET`.
 pub fn parse_cli_mount(s: &str) -> Result<CliMount, String> {
-    let parts: Vec<&str> = s.splitn(3, ':').collect();
-    if parts.len() < 2 {
-        return Err(format!("expected 'source:target[:readwrite|readonly]', got '{s}'"));
+    match s.split(':').collect::<Vec<_>>()[..] {
+        [source, target] => Ok(CliMount {
+            source: PathBuf::from(source),
+            target: PathBuf::from(target),
+        }),
+        _ => Err(format!(
+            "expected 'source:target' (mounts are read-only, there is no access field), got '{s}'"
+        )),
     }
-    let readwrite = match parts.get(2) {
-        None | Some(&"readonly") => false,
-        Some(&"readwrite") => true,
-        Some(flag) => {
-            return Err(format!(
-                "invalid mount flag '{flag}': expected readwrite or readonly"
-            ));
-        },
-    };
-    Ok(CliMount {
-        source: PathBuf::from(parts[0]),
-        target: PathBuf::from(parts[1]),
-        readwrite,
-    })
 }

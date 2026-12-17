@@ -148,7 +148,6 @@ async fn run() -> anyhow::Result<i32> {
         .exec_uid(ctx.exec_uid)
         .exec_gid(ctx.exec_gid)
         .container_home(ctx.container_home.clone())
-        .maybe_raw_idmap(ctx.raw_idmap.clone())
         .security_nesting(ctx.security_nesting)
         .secure_boot(ctx.secure_boot)
         .ephemeral(ctx.ephemeral)

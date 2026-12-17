@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// Access mode for a bind-mount.
+/// Access mode for a storage volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AccessMode {
@@ -11,11 +11,11 @@ pub enum AccessMode {
     ReadWrite,
 }
 
+/// A host path bind-mounted into the instance, always read-only: the
+/// sandbox writes nothing to the host filesystem.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mount {
     pub source: PathBuf,
     pub target: PathBuf,
-    #[serde(default)]
-    pub access: AccessMode,
 }

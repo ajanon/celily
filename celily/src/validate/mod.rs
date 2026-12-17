@@ -80,13 +80,10 @@ impl Forbidden {
 }
 
 /// Canonicalize `path`, refusing it if it goes through a symlink inside
-/// `home` (canonical). A sandbox with write access to a directory there could
-/// swap one of its entries for a symlink, and the next run would follow it
-/// out of the mount, or into an allowlist entry. Symlinks outside `home`
+/// `home` (canonical). Sandbox output can carry symlinks into `home` (a
+/// worktree commit, checked out on the host), and the next run would follow
+/// one out of the mount, or into an allowlist entry. Symlinks outside `home`
 /// (`/home -> /var/home`) are not the sandbox's to plant, so they are fine.
-///
-/// Ceiling: checked at launch. A sandbox still running from another session
-/// could swap a component between this check and LXD mounting the path.
 pub fn canonicalize_in_home(path: &Path, home: &Path) -> Result<PathBuf> {
     let absolute =
         std::path::absolute(path).with_context(|| format!("cannot resolve {}", path.display()))?;
@@ -121,7 +118,7 @@ mod tests {
         let home = tmp.join("home");
         std::fs::create_dir_all(home.join("work/real")).unwrap();
         std::fs::create_dir_all(home.join(".config/gh")).unwrap();
-        // A sandbox with work/ read-write swaps an allowlisted entry.
+        // A checked-out sandbox commit points an allowlisted entry elsewhere.
         std::os::unix::fs::symlink(home.join(".config/gh"), home.join("work/swapped")).unwrap();
         // A symlinked $HOME is not the sandbox's doing.
         std::os::unix::fs::symlink(&home, tmp.join("home-link")).unwrap();

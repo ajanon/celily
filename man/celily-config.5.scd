@@ -257,11 +257,6 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 	Set to *false* to explicitly disable (though worktree mode still
 	overrides).
 
-*project_readwrite* = _bool_
-	When *true*, the project directory is mounted read-write, *.git*
-	included (see *Read-write mounts* in *celily*(1)). Default: *false*.
-	Ignored in worktree mode, which always mounts it read-only.
-
 *allowed_dirs* = _[paths]_
 	*Required.* Directory paths that may be bind-mounted. A leading *~* expands to
 	the host home directory. Every mount source (including the current working
@@ -309,9 +304,8 @@ management and cannot be proxied.
 
 *Boundary:* The socket path must be under *$HOME* or
 *$XDG_RUNTIME_DIR* (falling back to */run/user/<uid>*). It must not go
-through a symlink under *$HOME*, nor be under a read-write mount: the
-sandbox could replace it with a link to another socket. The resolved path
-is the one handed to LXD/Incus.
+through a symlink under *$HOME*. The resolved path is the one handed to
+LXD/Incus.
 
 *connect* = _string_ (required)
 	Host-side socket path in LXD/Incus proxy format. Only *unix:*
@@ -411,7 +405,8 @@ Resource limits for *celily*(1). All fields are optional.
 
 # [[mounts]] SECTION
 
-Array of bind mounts added to every container. Each entry has three fields.
+Array of bind mounts added to every container, read-only (see *Read-only
+mounts* in *celily*(1)). Each entry has two fields.
 *All mount sources must be under the current user's $HOME directory
 and must match an entry (exact match) in* _allowed_dirs_ *or*
 _allowed_files_. *$HOME*, *$XDG_CONFIG_HOME*, *~/.local*, and *~/.local/share* are
@@ -430,15 +425,11 @@ allowlists.
 	Mount point inside the container. A leading *~* expands to the container
 	home directory (_/home/_*user* or _/root_ with *--root*).
 
-*access* = _string_ (optional)
-	Set to *"readwrite"* for read-write access. Default: *"readonly"*.
-
 Example:
 ```
 [[mounts]]
 source = "~/.pi"
 target = "~/.pi"
-access = "readwrite"
 
 [[mounts]]
 source = "~/Projects/client"
@@ -450,8 +441,9 @@ target = "/mnt/client"
 Array of custom storage volumes attached to every instance: storage that
 outlives the instance without being on the host filesystem. A volume has
 its own size and snapshots (see *lxc storage volume*), out of the
-instance's reach. Unlike a read-write mount, what the sandbox writes there
-never lands in *$HOME* and cannot fill the host's disk.
+instance's reach. Bind mounts being read-only, volumes are the only
+storage a sandbox writes that outlives it: what it writes there never
+lands in *$HOME*, and the volume's size bounds it.
 
 *celily* neither creates nor deletes volumes. Create them in _pool_, and
 in _project_ if set (see *[backend] SECTION*), before the first run.
