@@ -17,12 +17,8 @@ pub(crate) mod mock;
 /// A device to attach to an instance.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Device {
-    /// Bind-mount a host directory or file into the instance.
-    Disk {
-        source: PathBuf,
-        target: PathBuf,
-        access: AccessMode,
-    },
+    /// Bind-mount a host directory or file into the instance, read-only.
+    Disk { source: PathBuf, target: PathBuf },
     /// Attach an existing custom storage volume of the backend's pool.
     Volume {
         /// Volume name, as in `lxc storage volume create <pool> <name>`.
@@ -63,7 +59,6 @@ pub struct InstanceConfig {
     pub processes: Option<i32>,
     pub disk_priority: Option<u32>,
     pub memory_enforce: Option<String>,
-    pub raw_idmap: Option<String>,
     pub security_nesting: bool,
     /// Devices by name. The backend adds the root disk itself.
     pub devices: Vec<(String, Device)>,

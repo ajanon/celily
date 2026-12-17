@@ -105,9 +105,9 @@ impl ProxelarGuard {
         let ca_cert = generate_ca(&ca_dir).await?;
 
         // Mounted read-only into the instance, which sees an owner it does
-        // not map: open to all, whatever the umask. Bound before the mount:
-        // chmod goes by path, and under raw.idmap the instance could swap
-        // the socket for a symbolic link.
+        // not map: open to all, whatever the umask. Bound and opened up
+        // before the mount, while nothing else reaches the directory: chmod
+        // goes by path.
         let sockets_dir = ca_dir.join("sockets");
         let context = |e| ProxelarError::io_ctx("listening for the relay", e);
         fs::create_dir(&sockets_dir).map_err(context)?;

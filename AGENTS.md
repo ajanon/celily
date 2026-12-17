@@ -83,8 +83,7 @@ CA cert, rebuilds the trust store, mounts the sockets directory, and starts the
 relay. Do not use `lxc launch` directly. `InstanceGuard::Drop` calls
 `lxc delete --force` (unless `--keep-instance`). `.init()` refuses VMs
 (`InstanceError::VmUnsupported`): a mounted unix socket does not reach into a
-VM. The VM code paths stay for a later vsock transport. The builder accepts
-`raw_idmap` for containers (not VMs; celily never sets it) and warns on
+VM. The VM code paths stay for a later vsock transport. The builder warns on
 container-only limits applied to VMs. Drop order: the relay (`Relay`), then
 `InstanceGuard`, then `NetworkIsolation` -- guaranteed by `Instance<Running>`'s
 field declaration order.

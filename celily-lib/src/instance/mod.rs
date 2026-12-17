@@ -124,7 +124,6 @@ pub(crate) struct LaunchConfig {
     pub(crate) exec_uid: u32,
     pub(crate) exec_gid: u32,
     pub(crate) container_home: PathBuf,
-    pub(crate) raw_idmap: Option<String>,
     pub(crate) security_nesting: bool,
     pub(crate) secure_boot: bool,
     pub(crate) ephemeral: bool,

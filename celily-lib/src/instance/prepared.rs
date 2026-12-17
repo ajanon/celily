@@ -16,7 +16,7 @@ use super::{
 use crate::backend::{Device, InstanceBackend, InstanceConfig};
 use crate::distro::DistroKind;
 use crate::limits::Limits;
-use crate::mount::{AccessMode, Mount};
+use crate::mount::Mount;
 use crate::network::NetworkIsolation;
 use crate::network::params::NetworkParams;
 use crate::secrets::{SecretError, SecretProvider};
@@ -56,7 +56,6 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         #[builder(default = 1000)] exec_uid: u32,
         #[builder(default = 1000)] exec_gid: u32,
         #[builder(default = PathBuf::from("/home/dev"))] container_home: PathBuf,
-        raw_idmap: Option<String>,
         #[builder(default)] security_nesting: bool,
         #[builder(default = true)] secure_boot: bool,
         #[builder(default)] ephemeral: bool,
@@ -80,7 +79,6 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             exec_uid,
             exec_gid,
             container_home,
-            raw_idmap,
             security_nesting,
             secure_boot,
             ephemeral,
@@ -124,7 +122,6 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
                 Device::Disk {
                     source: mount.source.clone(),
                     target: mount.target.clone(),
-                    access: AccessMode::ReadOnly,
                 },
             ));
         }
@@ -151,7 +148,6 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             processes: Some(self.config.limits.processes),
             disk_priority: self.config.limits.disk_priority,
             memory_enforce: self.config.limits.memory_enforce.clone(),
-            raw_idmap: self.config.raw_idmap.clone(),
             security_nesting: self.config.security_nesting,
             devices: self.assemble_devices(),
             description: self.config.description.clone(),
@@ -229,7 +225,6 @@ mod tests {
                 exec_uid: 1000,
                 exec_gid: 1000,
                 container_home: "/home/dev".into(),
-                raw_idmap: None,
                 security_nesting: false,
                 secure_boot: true,
                 ephemeral: true,
@@ -273,7 +268,6 @@ mod tests {
                     Device::Disk {
                         source: tmp.path().join("dir"),
                         target: "/home/dev/dir".into(),
-                        access: AccessMode::ReadOnly,
                     }
                 ),
                 (
@@ -281,7 +275,6 @@ mod tests {
                     Device::Disk {
                         source: tmp.path().join("file"),
                         target: "/home/dev/file".into(),
-                        access: AccessMode::ReadOnly,
                     }
                 ),
                 ("extra0".into(), inst.config.extra_devices[0].clone()),
@@ -304,7 +297,6 @@ mod tests {
                     Device::Disk {
                         source: tmp.path().join("dir"),
                         target: "/home/dev/dir".into(),
-                        access: AccessMode::ReadOnly,
                     }
                 ),
                 ("extra0".into(), inst.config.extra_devices[0].clone()),

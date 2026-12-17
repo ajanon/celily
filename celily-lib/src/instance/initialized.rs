@@ -8,7 +8,6 @@ use tracing::{debug, info};
 
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend};
-use crate::mount::AccessMode;
 use crate::network::{HTTP_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError};
 
 /// celily's sockets in the instance: mount point and device name.
@@ -168,14 +167,9 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
     /// Mount celily's sockets directory, read-only, once systemd runs: its
     /// tmpfs on /run would hide an earlier mount.
     async fn mount_sockets(&self) -> Result<(), InstanceError<IB::Error>> {
-        // Ceiling: under raw.idmap (read-write bind mounts only), guest root
-        // can probably remount this read-write (untested), then break its
-        // own sockets or fill the host's runtime directory. The CA stays out
-        // of reach. Upgrade path: one file device per socket.
         let sockets = Device::Disk {
             source: self.state.isolation.proxy.sockets_dir.clone(),
             target: SOCKETS_DIR.into(),
-            access: AccessMode::ReadOnly,
         };
         self.backend
             .add_device(&self.config.name, SOCKETS_DEVICE, &sockets)
