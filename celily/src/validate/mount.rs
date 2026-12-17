@@ -109,20 +109,21 @@ fn forbidden_in_runtime_dir(runtime_dir: &Path) -> Vec<Forbidden> {
 ///
 /// Security rules (enforced in order):
 ///
-/// 1. At least one of `allowed_dirs` or `allowed_files` must be non-empty (set
-///    in the config at `allowed_dirs` / `allowed_files`).
-/// 2. The path must not go through a symlink inside `home`
+/// 1. The path must not go through a symlink inside `home`
 ///    ([`canonicalize_in_home`]).
-/// 3. The canonical path must pass every entry in `forbidden` - any match
+/// 2. The canonical path must pass every entry in `forbidden` - any match
 ///    (exact or subtree, depending on the variant) causes rejection.
-/// 4. The canonical path must be under `home` - mounting outside `$HOME` is
+/// 3. The canonical path must be under `home` - mounting outside `$HOME` is
 ///    rejected.
-/// 5. If the path is a directory, it must be an exact match for an entry in
+/// 4. If the path is a directory, it must be an exact match for an entry in
 ///    `allowed_dirs` (which the caller must canonicalize with
 ///    [`canonicalize_in_home`]). If it is a file, it must be an exact match for
 ///    an entry in `allowed_files` (same). Subtree matching is intentionally
 ///    rejected - only explicitly listed paths can be mounted. Sockets and other
 ///    special files are rejected.
+///
+/// Empty allowlists are fine: nothing can be mounted, and an instance that
+/// mounts nothing does not call this.
 pub fn validate_mount_source(
     path: &Path,
     home: &Path,
@@ -130,13 +131,6 @@ pub fn validate_mount_source(
     allowed_dirs: &[PathBuf],
     allowed_files: &[PathBuf],
 ) -> Result<PathBuf> {
-    if allowed_dirs.is_empty() && allowed_files.is_empty() {
-        bail!(
-            "allowed_dirs and allowed_files are empty: configure at least one in a fragment of \
-             the profile (~/.config/celily/fragments)"
-        );
-    }
-
     let canonical = canonicalize_in_home(path, home)?;
 
     for entry in forbidden {
