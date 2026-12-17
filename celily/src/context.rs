@@ -577,13 +577,16 @@ target = "/mnt/archive"
         let volumes: Vec<_> = ctx
             .extra_devices
             .iter()
-            .map(|device| match device {
-                Device::Volume {
+            .map(|device| {
+                let Device::Volume {
                     name,
                     target,
                     access,
-                } => (name.as_str(), target.to_str().unwrap(), *access),
-                other => panic!("not a volume: {other:?}"),
+                } = device
+                else {
+                    panic!("not a volume: {device:?}");
+                };
+                (name.as_str(), target.to_str().unwrap(), *access)
             })
             .collect();
         assert_eq!(

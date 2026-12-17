@@ -14,8 +14,7 @@ pub enum AccessMode {
 
 /// A host path bind-mounted into the instance, always read-only: the
 /// sandbox writes nothing to the host filesystem.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct Mount {
     pub source: PathBuf,
     pub target: PathBuf,
