@@ -215,7 +215,9 @@ boundary.
 1. The canonical path must be under `$HOME` (using `is_under_or_eq`).
 1. The path must be an exact match in `allowed_dirs` (for directories) or
    `allowed_files` (for files). Subtrees are not implicitly allowed. Sockets and
-   special files are rejected.
+   special files are rejected. A path in both lists is refused before any mount
+   is checked (`resolve_context`, canonical forms): the list a path is in is the
+   type the user approved it as.
 
 Forbidden path types:
 

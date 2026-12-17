@@ -177,6 +177,16 @@ pub fn resolve_context(
     };
     let canon_allowed_dirs = canonicalize_allowlist("allowed_dirs", allowed_dirs)?;
     let canon_allowed_files = canonicalize_allowlist("allowed_files", allowed_files)?;
+    // One list per path: the list is the type the user approved it as.
+    if let Some(both) = canon_allowed_dirs
+        .iter()
+        .find(|dir| canon_allowed_files.contains(dir))
+    {
+        bail!(
+            "{} is in both allowed_dirs and allowed_files: list it once, under its type",
+            both.display(),
+        );
+    }
 
     let host_uid = nix::unistd::Uid::current().as_raw();
     let host_gid = nix::unistd::Gid::current().as_raw();
@@ -353,6 +363,34 @@ mod tests {
         assert_eq!(sources(&[]), Vec::<PathBuf>::new());
         assert_eq!(sources(&["--mount-project"]), [project.as_path()]);
         assert_eq!(sources(&["-w", "foo"]), [project.as_path()]);
+    }
+
+    /// A path in two allowlists is refused, written differently or not.
+    #[test]
+    fn a_path_is_in_one_allowlist() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let config_dir = home.join(".config");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let args = Args::try_parse_from(["celily"]).unwrap();
+
+        let err = resolve_context(
+            &args,
+            &Config::default(),
+            &home,
+            &home,
+            &home,
+            &config_dir,
+            std::slice::from_ref(&config_dir),
+            &[home.join("./.config")],
+        )
+        .err()
+        .unwrap();
+        assert!(
+            err.to_string()
+                .contains("in both allowed_dirs and allowed_files"),
+            "{err:#}"
+        );
     }
 
     /// Volumes become devices, read-only by default, targets expanded like
