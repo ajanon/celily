@@ -17,13 +17,12 @@ class HostBackend(enum.StrEnum):
     distribution's own package."""
 
     LXD_SNAP = "lxd-snap"
-    LXD_DISTRO = "lxd-distro"
     INCUS_DISTRO = "incus-distro"
 
     @property
     def daemon(self) -> Daemon:
         match self:
-            case HostBackend.LXD_SNAP | HostBackend.LXD_DISTRO:
+            case HostBackend.LXD_SNAP:
                 return LXD
             case HostBackend.INCUS_DISTRO:
                 return INCUS
