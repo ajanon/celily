@@ -345,7 +345,7 @@ about every read-write mount, the project directory included.
 Every *celily* instance is created without any network interface, only
 its loopback, and gets a per-instance proxy running inside the *celily*
 process. The proxy enforces an allowlist of permitted hosts
-and optional path prefixes, and injects authentication headers where
+and path prefixes, and injects authentication headers where
 configured (see _auth_ in *celily-config*(5)). The proxy has no
 network address: *celily-relay* listens on the instance's loopback
 (_127.0.0.1_ port 34975) and passes each connection on to it through

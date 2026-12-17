@@ -36,7 +36,13 @@ timeout 10 cat <&3
 
 
 def http_rule(server, **keys):
-    return {"type": "http", "host": server.host, "ports": [server.port], **keys}
+    return {
+        "type": "http",
+        "host": server.host,
+        "ports": [server.port],
+        "path_prefixes": ["/"],
+        **keys,
+    }
 
 
 def curl(url):
