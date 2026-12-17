@@ -56,9 +56,6 @@ impl LxcBackend {
                 config_map.insert("limits.memory.enforce".into(), mode.clone());
             }
         }
-        if let Some(ref idmap) = config.raw_idmap {
-            config_map.insert("raw.idmap".into(), idmap.clone());
-        }
         if config.security_nesting {
             if config.vm {
                 tracing::warn!("security.nesting is ignored on VMs");
@@ -91,19 +88,26 @@ impl LxcBackend {
 
     /// The `map[string]string` form of a device.
     fn device_map(&self, device: &Device) -> BTreeMap<String, String> {
-        let mut map: BTreeMap<String, String> = match device {
-            Device::Disk { source, .. } => {
-                let mut map = BTreeMap::new();
+        let mut map = BTreeMap::new();
+        match device {
+            Device::Disk { source, target } => {
                 map.insert("type".into(), "disk".into());
                 map.insert("source".into(), source.display().to_string());
-                map
+                map.insert("path".into(), target.display().to_string());
+                map.insert("readonly".into(), "true".into());
             },
-            Device::Volume { name, .. } => {
-                let mut map = BTreeMap::new();
+            Device::Volume {
+                name,
+                target,
+                access,
+            } => {
                 map.insert("type".into(), "disk".into());
                 map.insert("pool".into(), self.pool.clone());
                 map.insert("source".into(), name.clone());
-                map
+                map.insert("path".into(), target.display().to_string());
+                if *access == AccessMode::ReadOnly {
+                    map.insert("readonly".into(), "true".into());
+                }
             },
             Device::Proxy {
                 connect,
@@ -114,7 +118,6 @@ impl LxcBackend {
                 host_gid,
                 mode,
             } => {
-                let mut map = BTreeMap::new();
                 map.insert("type".into(), "proxy".into());
                 map.insert("bind".into(), "instance".into());
                 map.insert("connect".into(), connect.clone());
@@ -124,15 +127,7 @@ impl LxcBackend {
                 map.insert("gid".into(), gid.to_string());
                 map.insert("security.uid".into(), host_uid.to_string());
                 map.insert("security.gid".into(), host_gid.to_string());
-                map
             },
-        };
-        if let Device::Disk { target, access, .. } | Device::Volume { target, access, .. } = device
-        {
-            map.insert("path".into(), target.display().to_string());
-            if *access == AccessMode::ReadOnly {
-                map.insert("readonly".into(), "true".into());
-            }
         }
         map
     }
@@ -414,14 +409,12 @@ mod tests {
             processes: Some(1024),
             disk_priority: Some(5),
             memory_enforce: Some("hard".into()),
-            raw_idmap: Some("uid 1000 1000".into()),
             security_nesting: true,
             devices: vec![(
                 "mount0".into(),
                 Device::Disk {
                     source: "/tmp/src".into(),
                     target: "/home/dev/src".into(),
-                    access: AccessMode::ReadOnly,
                 },
             )],
             description: "celily run".into(),
@@ -429,10 +422,6 @@ mod tests {
         let put = backend.instance_put(&config);
 
         assert_eq!(put.description, "celily run");
-        assert_eq!(
-            put.config.get("raw.idmap").map(String::as_str),
-            Some("uid 1000 1000")
-        );
         assert_eq!(
             put.config.get("security.devlxd").map(String::as_str),
             Some("false")
