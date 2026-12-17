@@ -113,7 +113,7 @@ result of the previous ones, with the following rules:
 
 *Lists*
 	Lists are concatenated in fragment order. This applies to _mounts_,
-	_volumes_, _proxy_, _network.allow_, _allowed_dirs_, _allowed_files_,
+	_volumes_, _network.allow_, _allowed_dirs_, _allowed_files_,
 	_allowed_sockets_, _pass_env_, and _pre_run_ (a single script per
 	fragment, collected into a list).
 
@@ -299,49 +299,6 @@ and an instance that mounts nothing needs none.
 	If absent, secrets are not resolved. When a network allow rule references
 	an _auth.secret_ without a configured provider, *celily* exits
 	with an error.
-
-# [[proxy]] SECTION
-
-Array of proxy devices that expose host Unix sockets inside the
-instance. Each entry maps to an LXD/Incus *proxy* device (see
-*lxc*(1) *device add proxy*).
-
-*Forbidden paths:* Certain paths are permanently blocked regardless
-of ownership: the paths forbidden to mounts (see *[[mounts]] SECTION*),
-*~/.ssh/* and *~/.gnupg/* among them (agent and ControlMaster sockets),
-and under *$XDG_RUNTIME_DIR*:
-*ssh-agent.socket*, *gnupg/*, *keyring/*, *rbw/*, *gcr/*, *p11-kit/*,
-*systemd/*, *podman/*, *docker.sock*, and *bus*. These directories and
-sockets grant access to secrets, session control, or container
-management and cannot be proxied.
-
-*Boundary:* The socket path must be under *$HOME* or
-*$XDG_RUNTIME_DIR* (falling back to */run/user/<uid>*). It must not go
-through a symlink under *$HOME*. The resolved path is the one handed to
-LXD/Incus.
-
-*connect* = _string_ (required)
-	Host-side socket path in LXD/Incus proxy format. Only *unix:*
-	sockets are supported (e.g. *unix:/run/user/1000/sock*, no
-	abstract sockets).
-
-*listen* = _string_ (required)
-	Container-side listen path in LXD/Incus proxy format (e.g.
-	*unix:/run/sock*).
-
-*mode* = _string_ (optional)
-	File mode for the socket inside the container (e.g. *"0644"*).
-	Default: *"0600"*.
-
-The proxy always runs as the current host user and owns the socket as the
-container user.
-
-Example (notifications via xdg-dbus-proxy):
-```
-[[proxy]]
-connect = "unix:/run/user/1000/dbus-notifications.sock"
-listen = "unix:/run/dbus-notifications.sock"
-```
 
 # [worktree] SECTION
 

@@ -3,7 +3,6 @@ pub mod limits;
 pub mod merge_strategy;
 pub mod mount;
 pub mod network;
-pub mod proxy;
 pub mod validation;
 pub mod volume;
 pub mod worktree;
@@ -24,7 +23,6 @@ pub use self::network::NetworkConfig;
 use self::validation::{validate_config_dirs, validate_node_permissions};
 pub use self::volume::Volume;
 pub use self::worktree::WorktreeConfig;
-use crate::config::proxy::ProxyDevice;
 use crate::util::{expand_tilde, is_under_or_eq};
 
 #[derive(Debug, thiserror::Error)]
@@ -130,10 +128,6 @@ pub struct Config {
     #[serde(deserialize_with = "deserialize_pre_run")]
     #[merge(strategy = ::merge::vec::append)]
     pub pre_run: Vec<String>,
-    /// Proxy devices that expose host Unix sockets inside the instance.
-    /// Each entry corresponds to an LXD/Incus proxy device.
-    #[merge(strategy = ::merge::vec::append)]
-    pub proxy: Vec<ProxyDevice>,
     /// Existing custom storage volumes of `[backend] pool` to attach.
     #[merge(strategy = ::merge::vec::append)]
     pub volumes: Vec<Volume>,
@@ -432,7 +426,8 @@ mod tests {
              \"h\", prefx = \"p\" }",
             "[[mounts]]\nsource = \"/a\"\ntarget = \"/b\"\nreadonly = true",
             "[[mounts]]\nsource = \"/a\"\ntarget = \"/b\"\naccess = \"readonly\"",
-            "[[proxy]]\nconnect = \"unix:/a\"\nlisten = \"unix:/b\"\nbind = \"host\"",
+            // Gone: socket mounts replaced it. Loud, not ignored.
+            "[[proxy]]\nconnect = \"unix:/a\"\nlisten = \"unix:/b\"",
             "[[volumes]]\nname = \"v\"\ntarget = \"/b\"\npool = \"p\"",
         ] {
             let err = toml::from_str::<Config>(&format!("{base}{typo}\n")).unwrap_err();

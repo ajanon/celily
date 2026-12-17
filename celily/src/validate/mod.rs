@@ -1,5 +1,4 @@
 mod mount;
-mod proxy;
 mod worktree;
 
 use std::path::{Path, PathBuf};
@@ -7,7 +6,6 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 pub use self::mount::{ValidatedSource, forbidden_paths, validate_mount_source};
-pub use self::proxy::validate_proxy_connect;
 pub use self::worktree::validate_worktree_preconditions;
 use crate::util::is_under_or_eq;
 
