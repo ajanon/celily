@@ -97,15 +97,17 @@ HTTP rules (`type = "https"` or `"http"`, one scheme each) are enforced by
 `CelilyHandler` (`network/handler.rs`), which serves unix socket clients only,
 whatever their uid: a guest uid, mapped or not, says nothing. The socket's path
 is the gate. The CA is generated per instance in a 0700 directory under
-`$XDG_RUNTIME_DIR`, removed when `ProxelarGuard` drops. Its `sockets/`
-subdirectory (0755, `http.sock` 0666, bound before the mount: see
-`ProxelarGuard::start`) is mounted read-only at `/run/celily/sockets`, never the
-0700 directory itself (the CA key is there). celily only listens there: it never
-connects to or reads anything under it. The CA cert is pushed into the instance
-once systemd is up (`lxc file push`, then a trust store rebuild).
-`Instance::start` then pushes `celily-relay` (opened next to `current_exe` by
-`celily/src/main.rs`, so a missing relay fails before anything is created) to
-`/run/celily/`, and runs it as root through `exec_argv`
+`$XDG_RUNTIME_DIR` (`context::runtime_dir`, once for the run: required and
+absolute, since an empty one would match every path in the mount checks; the
+library takes it as `prepare().runtime_dir`, and reads no env), removed when
+`ProxelarGuard` drops. Its `sockets/` subdirectory (0755, `http.sock` 0666,
+bound before the mount: see `ProxelarGuard::start`) is mounted read-only at
+`/run/celily/sockets`, never the 0700 directory itself (the CA key is there).
+celily only listens there: it never connects to or reads anything under it. The
+CA cert is pushed into the instance once systemd is up (`lxc file push`, then a
+trust store rebuild). `Instance::start` then pushes `celily-relay` (opened next
+to `current_exe` by `celily/src/main.rs`, so a missing relay fails before
+anything is created) to `/run/celily/`, and runs it as root through `exec_argv`
 (`celily-relay 127.0.0.1:34975 unix:/run/celily/sockets/http.sock`) until its
 `listening on` line. `Relay` (`network/relay.rs`) holds the relay's stdin open
 (it exits at EOF, so it dies with `lxc exec`) and logs its stderr and its end. A

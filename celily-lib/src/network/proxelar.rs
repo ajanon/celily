@@ -2,18 +2,18 @@
 //!
 //! It runs as a task on the caller's tokio runtime, serving a unix socket in
 //! a directory mounted into the instance, where a relay passes it the guest's
-//! connections. The CA is generated in a private directory under
-//! `$XDG_RUNTIME_DIR` before the proxy starts: its certificate goes into the
-//! instance, its key stays on the host. The sockets directory is in there
-//! too. [`ProxelarGuard`] stops the task and removes the private directory
-//! on drop.
+//! connections. The CA is generated in a private directory under the
+//! caller's runtime directory before the proxy starts: its certificate goes
+//! into the instance, its key stays on the host. The sockets directory is in
+//! there too. [`ProxelarGuard`] stops the task and removes the private
+//! directory on drop.
 
 use std::collections::HashMap;
 use std::fs::Permissions;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::{env, fs, future, io};
+use std::{fs, future, io};
 
 use proxyapi::ca::Ssl;
 use proxyapi::{Proxy, ProxyConfig, ProxyMode, UpstreamTlsConfig};
@@ -44,10 +44,6 @@ pub enum ProxelarError {
     #[error("proxelar task panicked: {0}")]
     TaskPanic(String),
 
-    /// A required environment variable is not set.
-    #[error("environment variable {var} is not set")]
-    MissingEnv { var: &'static str },
-
     /// The generated CA certificate is not UTF-8.
     #[error("the proxelar CA certificate is not UTF-8: {0}")]
     CaCertEncoding(#[from] std::string::FromUtf8Error),
@@ -75,12 +71,14 @@ pub struct ProxelarGuard {
 }
 
 impl ProxelarGuard {
-    /// Start the HTTP proxy, enforcing `rules`.
+    /// Start the HTTP proxy, enforcing `rules`, with its private directory in
+    /// `runtime_dir` (absolute: the caller's to check).
     ///
     /// Returns with the socket bound, and the PEM-encoded CA certificate
     /// the instance must trust. Connections wait in the backlog until the
     /// task accepts them; a task that fails logs it.
     pub(crate) async fn start(
+        runtime_dir: &Path,
         rules: Vec<NetworkRule>,
         auth_secrets: HashMap<String, String>,
     ) -> Result<(Self, String), ProxelarError> {
@@ -90,13 +88,10 @@ impl ProxelarGuard {
         // one is installed already.
         let _ = rustls::crypto::ring::default_provider().install_default();
 
-        let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(ProxelarError::MissingEnv {
-            var: "XDG_RUNTIME_DIR",
-        })?;
         // Not the instance name: its 63 characters would push the socket
         // paths below past the 108 bytes of a unix socket address.
         let id = uuid::Uuid::new_v4().simple().to_string();
-        let ca_dir = PathBuf::from(runtime_dir).join(format!("celily-proxelar-{}", &id[..8]));
+        let ca_dir = runtime_dir.join(format!("celily-proxelar-{}", &id[..8]));
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&ca_dir)

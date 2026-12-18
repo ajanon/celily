@@ -47,6 +47,9 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         distro: DistroKind,
         limits: Limits,
         network: NetworkParams,
+        /// The user's runtime directory, absolute: celily's private directory
+        /// goes there (the proxy CA, the sockets the instance mounts).
+        runtime_dir: PathBuf,
         /// The `celily-relay` binary, for the guest: static, or linked
         /// against a C library the guest has. Read only to push it.
         relay: File,
@@ -92,6 +95,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             description,
             limits,
             network,
+            runtime_dir,
             relay,
         };
 
@@ -190,6 +194,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         );
 
         let (isolation, ca_cert) = NetworkIsolation::setup(
+            &self.config.runtime_dir,
             &self.config.network,
             &self.config.sockets,
             self.secret_provider.as_deref(),
@@ -279,6 +284,7 @@ mod tests {
                 description: "celily run".into(),
                 limits: Limits::builder().build(),
                 network: NetworkParams::builder().build(),
+                runtime_dir: "/run/user/1000".into(),
                 relay: File::open("/dev/null").unwrap(),
             },
             state: Prepared,
