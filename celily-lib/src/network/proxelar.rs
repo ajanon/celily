@@ -84,9 +84,10 @@ impl ProxelarGuard {
     ) -> Result<(Self, String), ProxelarError> {
         // proxelar builds its TLS servers with the process-wide rustls
         // provider. rustls picks none by itself when both ring and
-        // aws-lc-rs are compiled in, which they are here. An error means
-        // one is installed already.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // aws-lc-rs are compiled in, which they are here (proxyapi enables
+        // the other one). aws-lc-rs: ring's provider is deprecated, no
+        // post-quantum. An error means one is installed already.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         // Not the instance name: its 63 characters would push the socket
         // paths below past the 108 bytes of a unix socket address.
