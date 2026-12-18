@@ -35,6 +35,6 @@ tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-nix = { version = "0.31", features = ["socket", "uio"] }
+nix = { version = "0.32", features = ["socket", "uio"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
