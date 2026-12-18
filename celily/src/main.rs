@@ -20,7 +20,7 @@ use tracing::level_filters::LevelFilter;
 
 use crate::cli::Args;
 use crate::config::BackendKind;
-use crate::context::{resolve_context, resolve_git_identity};
+use crate::context::{resolve_context, resolve_git_identity, runtime_dir};
 use crate::git_remote::SandboxRemote;
 
 /// Top-level application logic: load config, resolve context, build
@@ -64,6 +64,7 @@ async fn run() -> anyhow::Result<i32> {
         .canonicalize()
         .context("failed to canonicalize $HOME")?;
     let config_dir = crate::config::config_dir();
+    let runtime_dir = runtime_dir(env::var_os("XDG_RUNTIME_DIR"))?;
 
     let ctx = resolve_context(
         &args,
@@ -72,6 +73,7 @@ async fn run() -> anyhow::Result<i32> {
         &home,
         &home_canon,
         &config_dir,
+        &runtime_dir,
         &cfg.allowed_dirs,
         &cfg.allowed_files,
         &cfg.allowed_sockets,
@@ -141,6 +143,7 @@ async fn run() -> anyhow::Result<i32> {
         .distro(distro_kind)
         .limits(limits)
         .network(network)
+        .runtime_dir(runtime_dir)
         .relay(relay)
         .mounts(ctx.mounts.clone())
         .sockets(ctx.sockets.clone())

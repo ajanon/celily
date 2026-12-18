@@ -6,6 +6,7 @@ mod relay;
 pub mod rule;
 
 use std::collections::HashMap;
+use std::path::Path;
 
 pub(crate) use forward::socket_name;
 pub use forward::{ForwardError, SocketForwards};
@@ -51,9 +52,11 @@ pub struct NetworkIsolation {
 }
 
 impl NetworkIsolation {
-    /// Full setup. Starts the in-process proxy and the socket mounts, and
-    /// returns the isolation guard and the PEM-encoded CA certificate.
+    /// Full setup. Starts the in-process proxy and the socket mounts, their
+    /// directory in `runtime_dir`, and returns the isolation guard and the
+    /// PEM-encoded CA certificate.
     pub(crate) async fn setup(
+        runtime_dir: &Path,
         network: &NetworkParams,
         sockets: &[SocketMount],
         provider: Option<&dyn SecretProvider<Error = SecretError>>,
@@ -74,7 +77,8 @@ impl NetworkIsolation {
             }
         }
 
-        let (proxy, ca_cert) = ProxelarGuard::start(network.allow.clone(), auth_secrets).await?;
+        let (proxy, ca_cert) =
+            ProxelarGuard::start(runtime_dir, network.allow.clone(), auth_secrets).await?;
         let sockets = SocketForwards::start(&proxy.sockets_dir, sockets)?;
 
         Ok((Self { sockets, proxy }, ca_cert))

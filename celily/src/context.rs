@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::env;
+use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
@@ -55,6 +56,23 @@ pub struct RunContext {
     pub extra_devices: Vec<Device>,
 }
 
+/// The user's runtime directory, from `$XDG_RUNTIME_DIR` (`value`),
+/// canonical. Required, and absolute: an empty or relative one would put
+/// celily's private directory (the proxy CA) under the current directory,
+/// and match every socket in the mount checks. No fallback: a directory
+/// that is not the session's may not be the user's either.
+pub fn runtime_dir(value: Option<OsString>) -> Result<PathBuf> {
+    let path = PathBuf::from(value.context("$XDG_RUNTIME_DIR is not set")?);
+    if !path.is_absolute() {
+        bail!(
+            "$XDG_RUNTIME_DIR must be absolute, got {:?}",
+            path.display().to_string()
+        );
+    }
+    path.canonicalize()
+        .with_context(|| format!("cannot resolve $XDG_RUNTIME_DIR {}", path.display()))
+}
+
 /// Resolve CLI args, config, and host state into a [`RunContext`].
 ///
 /// Validates all mount sources against `allowed_dirs`/`allowed_files`/
@@ -72,6 +90,7 @@ pub fn resolve_context(
     home: &Path,
     home_canon: &Path,
     config_dir: &Path,
+    runtime_dir: &Path,
     allowed_dirs: &[PathBuf],
     allowed_files: &[PathBuf],
     allowed_sockets: &[PathBuf],
@@ -213,20 +232,14 @@ pub fn resolve_context(
         }
     }
 
-    let host_uid = nix::unistd::Uid::current().as_raw();
-    let runtime_dir = env::var_os("XDG_RUNTIME_DIR").map_or_else(
-        || PathBuf::from(format!("/run/user/{host_uid}")),
-        PathBuf::from,
-    );
-    let runtime_dir = runtime_dir.canonicalize().unwrap_or(runtime_dir);
-    let forbidden = forbidden_paths(home_canon, config_dir, &runtime_dir)?;
+    let forbidden = forbidden_paths(home_canon, config_dir, runtime_dir)?;
     let mut mounts = Vec::new();
     let mut sockets = Vec::new();
     for (mount, max_connections) in requested {
         let source = validate_mount_source(
             &mount.source,
             home_canon,
-            &runtime_dir,
+            runtime_dir,
             &forbidden,
             &canon_allowed_dirs,
             &canon_allowed_files,
@@ -398,6 +411,7 @@ mod tests {
                 &home,
                 &home,
                 &config_dir,
+                &home,
                 std::slice::from_ref(&project),
                 &[],
                 &[],
@@ -408,6 +422,20 @@ mod tests {
         assert_eq!(sources(&[]), Vec::<PathBuf>::new());
         assert_eq!(sources(&["--mount-project"]), [project.as_path()]);
         assert_eq!(sources(&["-w", "foo"]), [project.as_path()]);
+    }
+
+    /// Unset, empty or relative: refused, never resolved against the cwd.
+    #[test]
+    fn runtime_dir_is_absolute() {
+        let tmp = tempfile::tempdir().unwrap();
+        let canonical = tmp.path().canonicalize().unwrap();
+        let err = |value: Option<&str>| runtime_dir(value.map(OsString::from)).unwrap_err();
+
+        assert!(err(None).to_string().contains("not set"));
+        assert!(err(Some("")).to_string().contains("must be absolute"));
+        assert!(err(Some("run")).to_string().contains("must be absolute"));
+        let dotted = canonical.join(".").into_os_string();
+        assert_eq!(runtime_dir(Some(dotted)).unwrap(), canonical);
     }
 
     /// A path in two allowlists is refused, written differently or not.
@@ -427,6 +455,7 @@ mod tests {
                 &home,
                 &home,
                 &config_dir,
+                &home,
                 dirs,
                 files,
                 sockets,
@@ -480,6 +509,7 @@ mod tests {
             &home,
             &home,
             &config_dir,
+            &home,
             std::slice::from_ref(&dir),
             &[],
             &[a.clone(), b.clone()],
@@ -533,6 +563,7 @@ mod tests {
                 &home,
                 &home,
                 &config_dir,
+                &home,
                 std::slice::from_ref(&dir),
                 &[],
                 std::slice::from_ref(&socket),
@@ -572,8 +603,19 @@ target = "/mnt/archive"
         )
         .unwrap();
         let args = Args::try_parse_from(["celily"]).unwrap();
-        let ctx =
-            resolve_context(&args, &cfg, &home, &home, &home, &config_dir, &[], &[], &[]).unwrap();
+        let ctx = resolve_context(
+            &args,
+            &cfg,
+            &home,
+            &home,
+            &home,
+            &config_dir,
+            &home,
+            &[],
+            &[],
+            &[],
+        )
+        .unwrap();
         let volumes: Vec<_> = ctx
             .extra_devices
             .iter()

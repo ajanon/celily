@@ -152,6 +152,8 @@ pub(crate) struct LaunchConfig {
     pub(crate) description: String,
     pub(crate) limits: Limits,
     pub(crate) network: NetworkParams,
+    /// Where celily's private directory goes: the CA, the sockets.
+    pub(crate) runtime_dir: PathBuf,
     /// The `celily-relay` binary, run in the instance. Read only to push it.
     pub(crate) relay: File,
 }

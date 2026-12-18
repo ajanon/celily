@@ -277,9 +277,8 @@ curl -s --unix-socket /tmp/agent.sock http://localhost/refresh
 *allowed_sockets* = _[paths]_
 	Unix socket paths that may be mounted, that is forwarded (see
 	*[[mounts]] SECTION*). A leading *~* expands to the host home directory.
-	Exact match only, under *$HOME* or *$XDG_RUNTIME_DIR* (falling back to
-	*/run/user/<uid>*). A socket is more than a file: it lets the sandbox
-	talk to a host service as you.
+	Exact match only, under *$HOME* or *$XDG_RUNTIME_DIR*. A socket is more
+	than a file: it lets the sandbox talk to a host service as you.
 
 All three default to empty: nothing can be mounted, the project included,
 and an instance that mounts nothing needs none.
@@ -719,8 +718,9 @@ CARGO_TERM_COLOR = "always"
 	celily reads all configuration from *$XDG_CONFIG_HOME/celily/*.
 
 *XDG_RUNTIME_DIR*
-	Required. Holds the per-instance proxy CA, in a private directory
-	removed when *celily* exits.
+	Required, absolute. Holds the per-instance proxy CA, in a private
+	directory removed when *celily* exits. Socket mount sources may live
+	under it.
 
 *HOME*
 	Home directory. Used as the base for forbidden path checks in
