@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::process::Command;
 use tracing::{debug, info};
 
+use super::info::{NetworkInfo, RuleInfo, SandboxInfo};
 use super::{Instance, InstanceError, InstanceGuard, Running};
 use crate::backend::{Device, InstanceBackend};
 use crate::network::{HTTP_SOCKET, NetworkError, NetworkIsolation, Relay, RelayError, socket_name};
@@ -21,6 +22,9 @@ const SOCKETS_DEVICE: &str = "celily-sockets";
 /// Where `celily-relay` is pushed in the instance: gone with a reboot, like
 /// the relay process.
 pub(super) const RELAY_PATH: &str = "/run/celily/celily-relay";
+
+/// Where the instance's description of itself is written, when asked for.
+pub(super) const INFO_PATH: &str = "/run/celily/info.json";
 
 /// Where the HTTP relay listens: the proxy of the instance's clients
 /// (`HTTP_PROXY`).
@@ -124,6 +128,9 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
         self.push_relay().await?;
         let http_relay = self.start_relay().await?;
         self.link_sockets().await?;
+        if self.config.sandbox_info {
+            self.write_info().await?;
+        }
 
         {
             let mut parents = BTreeSet::new();
@@ -218,6 +225,29 @@ impl<IB: InstanceBackend> Instance<IB, Initialized<IB>> {
                 .map_err(|e| InstanceError::backend("failed to link a socket mount", e))?;
         }
         Ok(())
+    }
+
+    /// Write [`INFO_PATH`], readable by every user of the instance.
+    async fn write_info(&self) -> Result<(), InstanceError<IB::Error>> {
+        let info = SandboxInfo {
+            network: NetworkInfo {
+                proxy: format!("http://{HTTP_RELAY_ADDRESS}"),
+                allow: self
+                    .config
+                    .network
+                    .allow
+                    .iter()
+                    .map(RuleInfo::new)
+                    .collect(),
+            },
+        };
+        let mut json =
+            serde_json::to_vec_pretty(&info).expect("strings, numbers and lists always serialize");
+        json.push(b'\n');
+        self.backend
+            .write_file(&self.config.name, &json, INFO_PATH, "0644", 0, 0)
+            .await
+            .map_err(|e| InstanceError::backend("failed to write sandbox info", e))
     }
 
     /// Push `celily-relay` into the instance.

@@ -1,4 +1,5 @@
 pub mod guard;
+mod info;
 pub mod initialized;
 pub mod prepared;
 pub mod running;
@@ -150,6 +151,8 @@ pub(crate) struct LaunchConfig {
     pub(crate) ephemeral: bool,
     pub(crate) keep: bool,
     pub(crate) description: String,
+    /// Whether to write `/run/celily/info.json` in the instance.
+    pub(crate) sandbox_info: bool,
     pub(crate) limits: Limits,
     pub(crate) network: NetworkParams,
     /// Where celily's private directory goes: the CA, the sockets.

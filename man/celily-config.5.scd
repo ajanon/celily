@@ -161,6 +161,19 @@ result of the previous ones, with the following rules:
 	containers. Default: true. False sets _boot.mode_ (LXD) or
 	_security.secureboot_ (Incus); true leaves them to the daemon.
 
+*sandbox_info* = _bool_
+	Write */run/celily/info.json* in the instance, readable by all its
+	users: the proxy's address, and the _[[network.allow]]_ rules in match
+	order, with every default spelled out (scheme, host, ports, path
+	prefixes, methods, quota, and whether the proxy adds credentials).
+	Secret names, header names and header values are left out. Default:
+	false.
+
+	A tool in the instance can then know what it may reach without
+	probing. It gains no access: the proxy enforces the rules either way.
+	It does learn hosts it could not guess, and which of them the proxy
+	adds credentials to: turn it on where that is fine to tell.
+
 # IMAGE REQUIREMENTS
 
 *celily* does not build images. You are expected to provide your

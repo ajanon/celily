@@ -70,6 +70,9 @@ pub struct Config {
     pub security_nesting: Option<bool>,
     /// Disable UEFI secure boot for VMs. Ignored on containers.
     pub secure_boot: Option<bool>,
+    /// Write `/run/celily/info.json` in the instance: the network rules, as
+    /// the instance's clients can use them. Default: false.
+    pub sandbox_info: Option<bool>,
 
     // -- Runtime behaviour --
     #[merge(strategy = Merge::merge)]

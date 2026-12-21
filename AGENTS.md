@@ -80,7 +80,8 @@ the two that hand `lxc` data on stdin: this one and `write_file`
 (`lxc file push -`, for the CA cert and the relay). Network isolation is set up
 after the instance exists. Then `.start()?` boots, waits for systemd, pushes the
 CA cert, rebuilds the trust store, mounts the sockets directory, starts the
-relay, and links the socket mount targets. Do not use `lxc launch` directly.
+relay, links the socket mount targets, and writes `/run/celily/info.json` if
+`sandbox_info` asks for it. Do not use `lxc launch` directly.
 `InstanceGuard::Drop` calls `lxc delete --force` (unless `--keep-instance`).
 `.init()` refuses VMs (`InstanceError::VmUnsupported`): a mounted unix socket
 does not reach into a VM. The VM code paths stay for a later vsock transport.
@@ -334,6 +335,10 @@ Notable fields (all at top level; no `[common]` / `[run]` nesting):
   snapd, Docker, etc. (default: `false`). Ignored on VMs
 - `secure_boot` -- disable UEFI secure boot for VMs (default: `true`). Ignored
   on containers
+- `sandbox_info` -- write `/run/celily/info.json` in the instance (default:
+  `false`): the proxy address and the allow rules, defaults spelled out, from
+  `celily-lib/src/instance/info.rs`. Never secret names, header names or values,
+  or host paths: anything added there is read by the sandbox
 - `mount_project` -- whether to bind-mount the current directory into the
   container (default: not mounted; worktree mode always mounts)
 - `project_target` -- target path inside the container for the project
