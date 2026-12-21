@@ -10,6 +10,7 @@ use std::path::Path;
 
 pub(crate) use forward::socket_name;
 pub use forward::{ForwardError, SocketForwards};
+pub(crate) use handler::DEFAULT_METHODS;
 pub use params::NetworkParams;
 pub(crate) use proxelar::HTTP_SOCKET;
 pub use proxelar::{ProxelarError, ProxelarGuard};

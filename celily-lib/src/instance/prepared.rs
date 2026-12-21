@@ -69,6 +69,12 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
         #[builder(default)] ephemeral: bool,
         #[builder(default)] keep: bool,
         #[builder(default)] description: String,
+        /// Write `/run/celily/info.json` in the instance: the network rules,
+        /// without secret names or header values. Off by default: it tells
+        /// the instance which hosts it can reach, and where the proxy adds
+        /// credentials.
+        #[builder(default)]
+        sandbox_info: bool,
     ) -> Self {
         let name = name.unwrap_or_else(|| {
             let uuid = uuid::Uuid::new_v4().to_string();
@@ -93,6 +99,7 @@ impl<IB: InstanceBackend> Instance<IB, Prepared> {
             ephemeral,
             keep,
             description,
+            sandbox_info,
             limits,
             network,
             runtime_dir,
@@ -252,7 +259,7 @@ mod tests {
     use super::*;
     use crate::backend::mock::MockInstanceBackend;
     use crate::distro::DistroKind;
-    use crate::instance::initialized::{RELAY_PATH, SOCKETS_DIR};
+    use crate::instance::initialized::{INFO_PATH, RELAY_PATH, SOCKETS_DIR};
     use crate::limits::Limits;
     use crate::network::params::NetworkParams;
 
@@ -282,6 +289,7 @@ mod tests {
                 ephemeral: true,
                 keep: false,
                 description: "celily run".into(),
+                sandbox_info: false,
                 limits: Limits::builder().build(),
                 network: NetworkParams::builder().build(),
                 runtime_dir: "/run/user/1000".into(),
@@ -377,6 +385,7 @@ mod tests {
             ),
             (SOCKETS_DIR, Err(TargetError::CelilyDir)),
             (RELAY_PATH, Err(TargetError::CelilyDir)),
+            (INFO_PATH, Err(TargetError::CelilyDir)),
         ];
         for (target, expected) in cases {
             assert_eq!(check_target(Path::new(target)), expected, "{target}");

@@ -24,6 +24,10 @@ pub const MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 
 /// All configuration and runtime state resolved from CLI args, config files,
 /// and host environment before launching the LXD instance.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, each passed on to its own builder call"
+)]
 pub struct RunContext {
     pub image: String,
     pub kind: InstanceKind,
@@ -52,6 +56,8 @@ pub struct RunContext {
     /// Disable UEFI secure boot for VMs. Ignored on containers.
     /// Default: true (LXD default).
     pub secure_boot: bool,
+    /// Write `/run/celily/info.json` in the instance.
+    pub sandbox_info: bool,
     /// Pre-built extra devices (volumes) from config.
     pub extra_devices: Vec<Device>,
 }
@@ -309,6 +315,7 @@ pub fn resolve_context(
         .collect::<Result<Vec<_>, _>>()?;
     let security_nesting = cfg.security_nesting.unwrap_or(false);
     let secure_boot = cfg.secure_boot.unwrap_or(true);
+    let sandbox_info = cfg.sandbox_info.unwrap_or(false);
 
     let extra_devices: Vec<Device> = cfg
         .volumes
@@ -344,6 +351,7 @@ pub fn resolve_context(
         network_allow,
         security_nesting,
         secure_boot,
+        sandbox_info,
         extra_devices,
     })
 }

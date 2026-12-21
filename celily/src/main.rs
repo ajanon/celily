@@ -158,6 +158,7 @@ async fn run() -> anyhow::Result<i32> {
         .ephemeral(ctx.ephemeral)
         .keep(!ctx.ephemeral)
         .description(ctx.description.clone())
+        .sandbox_info(ctx.sandbox_info)
         .extra_devices(ctx.extra_devices.clone())
         .build();
 

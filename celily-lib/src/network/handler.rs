@@ -52,7 +52,7 @@ use tracing::warn;
 use super::rule::{HttpScheme, NetworkRule, QuotaConfig};
 
 /// Methods allowed by a rule that does not list any.
-const DEFAULT_METHODS: [&str; 2] = ["GET", "HEAD"];
+pub(crate) const DEFAULT_METHODS: [&str; 2] = ["GET", "HEAD"];
 
 /// Headers some servers read as the request method: to them, a `POST`
 /// carrying `X-HTTP-Method-Override: DELETE` is a `DELETE`.
